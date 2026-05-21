@@ -597,7 +597,7 @@ def test_cli_environment_project_workflow(tmp_path: Path, capsys):
         )
         == 0
     )
-    assert "DATABASE_URL=postgresql://tasktrack_dev:secret@postgres:5432/tasktrack_dev" in capsys.readouterr().out
+    assert "DATABASE_URL=postgresql://tasktrack_dev:***@postgres:5432/tasktrack_dev" in capsys.readouterr().out
 
     assert (
         main(

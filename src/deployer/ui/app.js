@@ -697,7 +697,7 @@ function renderProjectConfig(project) {
               <button class="link-btn" onclick="applyResourceBinding(${js(project.environment)}, ${js(project.name)}, ${js(item.name)}, false)">Apply</button>
             </span>
           </div>
-          ${renderKeyValueList(item.outputs, "Generated env")}
+          ${renderKeyValueList(maskSecretOutputs(item.outputs), "Generated env")}
           ${renderMountList(item.mounts)}
         `).join("") : `<div class="muted">No resource bindings.</div>`}
         ${resources.length ? `
@@ -913,13 +913,13 @@ function renderPreviewDrawer() {
       </div>
       <div class="preview-panel top-gap">
         <div class="section-title">Rendered env vars</div>
-        ${envEntries.length ? envEntries.map(([key, value]) => `<div class="fact compact"><span class="fact-label mono">${escapeHtml(key)}</span><span class="fact-value mono">${escapeHtml(value)}</span></div>`).join("") : `<div class="muted">No env vars.</div>`}
+        ${envEntries.length ? envEntries.map(([key, value]) => `<div class="fact compact"><span class="fact-label mono">${escapeHtml(key)}</span><span class="fact-value mono">${escapeHtml(redactOutputValue(key, value))}</span></div>`).join("") : `<div class="muted">No env vars.</div>`}
       </div>
       <div class="preview-panel top-gap">
         <div class="section-title">Resource bindings</div>
         ${preview.resource_bindings?.length ? preview.resource_bindings.map((binding) => `
           <div class="fact compact"><span class="fact-label">${escapeHtml(binding.name)}</span><span class="fact-value mono">${escapeHtml(binding.resource_name)} · ${escapeHtml(binding.component || "-")}</span></div>
-          ${renderKeyValueList(binding.outputs, "Generated env")}
+          ${renderKeyValueList(maskSecretOutputs(binding.outputs), "Generated env")}
           ${renderMountList(binding.mounts)}
         `).join("") : `<div class="muted">No resource bindings.</div>`}
       </div>

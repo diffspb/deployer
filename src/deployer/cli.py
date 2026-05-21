@@ -464,7 +464,10 @@ def _handle_bindings(args: argparse.Namespace, catalog: ServiceCatalog) -> int:
         return 0
     if args.bindings_command == "list":
         for binding in catalog.state.list_project_resource_bindings(args.environment, args.project):
-            outputs = ",".join(f"{key}={value}" for key, value in sorted(binding.outputs.items())) or "-"
+            outputs = ",".join(
+                f"{key}={_redact_output_value(key, value)}"
+                for key, value in sorted(binding.outputs.items())
+            ) or "-"
             mounts = ",".join(f"{item.get('source')}:{item.get('target')}" for item in binding.mounts) or "-"
             print(
                 f"{binding.name}\tresource={binding.resource_name}\tcomponent={binding.component or '-'}\t"
