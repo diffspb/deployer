@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import shlex
 import shutil
 import sqlite3
 from dataclasses import dataclass
@@ -1316,7 +1317,7 @@ def _postgres_provision_commands(resource_config: dict, binding_config: dict) ->
     admin_database = str(resource_config.get("admin_database") or resource_config.get("database") or "postgres")
     commands = [
         _postgres_admin_command(resource_config, admin_database, _postgres_role_sql(username, password)),
-        _postgres_admin_command(resource_config, admin_database, _postgres_database_sql(database, username)),
+        _postgres_create_database_command(resource_config, admin_database, database, username),
         _postgres_admin_command(resource_config, database, _postgres_grants_sql(database, username)),
     ]
     return tuple(command for command in commands if command)
@@ -1367,6 +1368,30 @@ def _postgres_admin_command(resource_config: dict, database: str, sql: str) -> t
     )
 
 
+def _postgres_create_database_command(
+    resource_config: dict,
+    admin_database: str,
+    database: str,
+    username: str,
+) -> tuple[str, ...]:
+    check_sql = f"SELECT 1 FROM pg_database WHERE datname = {_sql_literal(database)}"
+    if resource_config.get("admin_dsn"):
+        dsn = _postgres_connection_string(resource_config, admin_database)
+        command = (
+            f"psql -d {shlex.quote(dsn)} -tAc {shlex.quote(check_sql)} | grep -q 1 "
+            f"|| createdb -d {shlex.quote(dsn)} -O {shlex.quote(username)} {shlex.quote(database)}"
+        )
+        return ("sh", "-c", command)
+    container = str(resource_config.get("container") or "<postgres-container>")
+    admin_user = str(resource_config.get("admin_user") or "postgres")
+    command = (
+        f"psql -U {shlex.quote(admin_user)} -d {shlex.quote(admin_database)} -tAc {shlex.quote(check_sql)} "
+        "| grep -q 1 "
+        f"|| createdb -U {shlex.quote(admin_user)} -O {shlex.quote(username)} {shlex.quote(database)}"
+    )
+    return ("docker", "exec", container, "sh", "-c", command)
+
+
 def _postgres_role_sql(username: str, password: str) -> str:
     return (
         "DO $$ BEGIN "
@@ -1383,15 +1408,6 @@ def _postgres_connection_string(resource_config: dict, database: str) -> str:
     if "{database}" in dsn:
         return dsn.format(database=database)
     return dsn
-
-
-def _postgres_database_sql(database: str, username: str) -> str:
-    return (
-        "SELECT "
-        f"'CREATE DATABASE {_sql_ident(database)} OWNER {_sql_ident(username)}' "
-        f"WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = {_sql_literal(database)})"
-        "\n\\gexec"
-    )
 
 
 def _postgres_grants_sql(database: str, username: str) -> str:
