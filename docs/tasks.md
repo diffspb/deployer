@@ -100,11 +100,11 @@
 - [x] Support binding outputs as managed env vars.
 - [x] Support binding mounts as generated compose volumes.
 - [x] Add initial Postgres `DATABASE_URL` generation from resource and binding config.
-- [ ] Move resource secrets out of plain JSON config.
+- [ ] Tech debt: move resource secrets out of plain JSON config; postponed intentionally until provider/resource model is stable.
 - [x] Add Postgres provider plan/apply flow: create database, create user, grant privileges, store generated output.
 - [x] Add Postgres idempotency checks for existing database/user.
 - [ ] Add Postgres rotation story for generated passwords.
-- [ ] Add Docker volume provider plan/apply flow: create named volume, bind to component, protect from deletion.
+- [x] Add Docker volume provider plan/apply flow: create named volume, bind to component, protect from deletion.
 - [ ] Add explicit destructive confirmation model for resource deletion.
 - [x] Add provider-level tests with fake adapters before touching real services.
 
@@ -114,7 +114,7 @@
 - [ ] Package deployer as a Docker service behind Traefik and oauth2-proxy.
 - [ ] Add deployment log streaming endpoint.
 - [x] Add webhook endpoint with HMAC validation.
-- [ ] Add encrypted secret storage.
+- [ ] Tech debt: add encrypted secret storage or secret refs for generated provider passwords and operator-provided credentials.
 
 ## Phase 3: UI
 
@@ -157,10 +157,10 @@
 
 1. Verify resource bindings on the server with `paas-test-app`.
 2. Verify managed Postgres provider on the server with a disposable project database.
-3. Add secret storage or secret references before allowing provider-generated passwords in production.
-4. Implement Docker volume provider lifecycle after Postgres provider shape is proven.
-5. Replace prompt/basic forms for resource bindings with a guided wizard.
-6. Remove compatibility `dependencies` API/CLI after resource bindings fully cover existing workflows.
+3. Verify Docker volume provider on the server with a disposable mounted volume.
+4. Replace prompt/basic forms for resource bindings with a guided wizard.
+5. Remove compatibility `dependencies` API/CLI after resource bindings fully cover existing workflows.
+6. Return to secret storage before using provider-generated credentials for production data.
 
 ## Runtime Targets v2
 

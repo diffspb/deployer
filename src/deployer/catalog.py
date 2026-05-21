@@ -557,8 +557,19 @@ class ServiceCatalog:
             resource = self.state.require_environment_resource(environment, binding.resource_name)
         except KeyError as exc:
             raise CatalogError(f"Unknown resource binding: {environment}/{project}/{name}") from exc
-        if resource.type != "postgres":
-            raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")
+        if resource.type == "postgres":
+            return self._plan_postgres_binding(environment, project, binding, resource)
+        if resource.type in {"docker-volumes", "docker-volume", "volume"}:
+            return self._plan_volume_binding(environment, project, binding, resource)
+        raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")
+
+    def _plan_postgres_binding(
+        self,
+        environment: str,
+        project: str,
+        binding: ProjectResourceBindingRecord,
+        resource,
+    ) -> ResourceProvisionPlan:
         config = _managed_postgres_config(environment, project, binding)
         outputs = {
             **binding.outputs,
@@ -573,7 +584,7 @@ class ServiceCatalog:
         return ResourceProvisionPlan(
             environment=environment,
             project=project,
-            binding=name,
+            binding=binding.name,
             resource=resource.name,
             resource_type=resource.type,
             config=config,
@@ -582,26 +593,45 @@ class ServiceCatalog:
                 f"ensure role {config['username']} exists",
                 f"ensure database {config['database']} exists",
                 f"grant database privileges on {config['database']} to {config['username']}",
-                f"store generated outputs on binding {environment}/{project}/{name}",
+                f"store generated outputs on binding {environment}/{project}/{binding.name}",
             ),
             commands=commands,
             warnings=tuple(warnings),
         )
 
-    def apply_project_resource_binding(
+    def _plan_volume_binding(
         self,
         environment: str,
         project: str,
-        name: str,
-        dry_run: bool = False,
+        binding: ProjectResourceBindingRecord,
+        resource,
+    ) -> ResourceProvisionPlan:
+        config = _managed_volume_config(environment, project, binding, resource.config)
+        commands = _volume_provision_commands(resource.config, config)
+        return ResourceProvisionPlan(
+            environment=environment,
+            project=project,
+            binding=binding.name,
+            resource=resource.name,
+            resource_type=resource.type,
+            config=config,
+            outputs=binding.outputs,
+            steps=(
+                f"ensure Docker volume {config['source']} exists",
+                f"mount {config['source']} to {config['target']} on binding {environment}/{project}/{binding.name}",
+                "do not delete volume data automatically",
+            ),
+            commands=commands,
+        )
+
+    def _apply_postgres_binding(
+        self,
+        environment: str,
+        project: str,
+        binding: ProjectResourceBindingRecord,
+        resource,
+        dry_run: bool,
     ) -> tuple[ResourceProvisionPlan, str]:
-        try:
-            binding = self.state.require_project_resource_binding(environment, project, name)
-            resource = self.state.require_environment_resource(environment, binding.resource_name)
-        except KeyError as exc:
-            raise CatalogError(f"Unknown resource binding: {environment}/{project}/{name}") from exc
-        if resource.type != "postgres":
-            raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")
         config = _managed_postgres_config(environment, project, binding, generate_password=not dry_run)
         outputs = {
             **binding.outputs,
@@ -611,7 +641,7 @@ class ServiceCatalog:
         plan = ResourceProvisionPlan(
             environment=environment,
             project=project,
-            binding=name,
+            binding=binding.name,
             resource=resource.name,
             resource_type=resource.type,
             config=config,
@@ -620,7 +650,7 @@ class ServiceCatalog:
                 f"ensure role {config['username']} exists",
                 f"ensure database {config['database']} exists",
                 f"grant database privileges on {config['database']} to {config['username']}",
-                f"store generated outputs on binding {environment}/{project}/{name}",
+                f"store generated outputs on binding {environment}/{project}/{binding.name}",
             ),
             commands=commands,
         )
@@ -637,14 +667,78 @@ class ServiceCatalog:
         self.state.update_project_resource_binding(
             environment,
             project,
-            name,
+            binding.name,
             config=config,
             outputs=outputs,
             mounts=binding.mounts,
             status="active",
         )
-        log_lines.append(f"updated binding {environment}/{project}/{name}")
+        log_lines.append(f"updated binding {environment}/{project}/{binding.name}")
         return plan, "\n".join(log_lines)
+
+    def _apply_volume_binding(
+        self,
+        environment: str,
+        project: str,
+        binding: ProjectResourceBindingRecord,
+        resource,
+        dry_run: bool,
+    ) -> tuple[ResourceProvisionPlan, str]:
+        config = _managed_volume_config(environment, project, binding, resource.config)
+        mount = _volume_mount(config)
+        commands = _volume_provision_commands(resource.config, config)
+        plan = ResourceProvisionPlan(
+            environment=environment,
+            project=project,
+            binding=binding.name,
+            resource=resource.name,
+            resource_type=resource.type,
+            config=config,
+            outputs=binding.outputs,
+            steps=(
+                f"ensure Docker volume {config['source']} exists",
+                f"mount {config['source']} to {config['target']} on binding {environment}/{project}/{binding.name}",
+                "do not delete volume data automatically",
+            ),
+            commands=commands,
+        )
+        log_lines = [f"Plan: {step}" for step in plan.steps]
+        if dry_run:
+            log_lines.extend(f"Dry run command: {' '.join(command)}" for command in commands)
+            return plan, "\n".join(log_lines)
+        for command in commands:
+            result = self.runner.run(command, cwd=self.runtime_dir)
+            if result.output.strip():
+                log_lines.append(result.output.strip())
+        self.state.update_project_resource_binding(
+            environment,
+            project,
+            binding.name,
+            config=config,
+            outputs=binding.outputs,
+            mounts=(mount,),
+            status="active",
+        )
+        log_lines.append(f"updated binding {environment}/{project}/{binding.name}")
+        return plan, "\n".join(log_lines)
+
+    def apply_project_resource_binding(
+        self,
+        environment: str,
+        project: str,
+        name: str,
+        dry_run: bool = False,
+    ) -> tuple[ResourceProvisionPlan, str]:
+        try:
+            binding = self.state.require_project_resource_binding(environment, project, name)
+            resource = self.state.require_environment_resource(environment, binding.resource_name)
+        except KeyError as exc:
+            raise CatalogError(f"Unknown resource binding: {environment}/{project}/{name}") from exc
+        if resource.type == "postgres":
+            return self._apply_postgres_binding(environment, project, binding, resource, dry_run)
+        if resource.type in {"docker-volumes", "docker-volume", "volume"}:
+            return self._apply_volume_binding(environment, project, binding, resource, dry_run)
+        raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")
 
     def set_project_env(self, environment: str, project: str, key: str, value: str) -> EnvironmentProjectRecord:
         _validate_project_scope(environment, project)
@@ -1308,6 +1402,59 @@ def _managed_postgres_config(
     if generate_password and not config.get("password"):
         config["password"] = secrets.token_urlsafe(24)
     return config
+
+
+def _managed_volume_config(
+    environment: str,
+    project: str,
+    binding: ProjectResourceBindingRecord,
+    resource_config: dict,
+) -> dict:
+    config = dict(binding.config)
+    default_source = _volume_safe_name(config.get("source") or config.get("volume") or f"{environment}_{project}_{binding.name}")
+    target = str(config.get("target") or "").strip()
+    if not target:
+        if binding.mounts:
+            target = str(binding.mounts[0].get("target") or "").strip()
+        if not target:
+            raise CatalogError("Volume binding config must define target, for example --config target=/app/data")
+    config["source"] = default_source
+    config["target"] = target
+    config["type"] = "volume"
+    if "read_only" in config:
+        config["read_only"] = str(config["read_only"]).lower() in {"1", "true", "yes", "on"}
+    if resource_config.get("driver") and not config.get("driver"):
+        config["driver"] = resource_config["driver"]
+    return config
+
+
+def _volume_mount(config: dict) -> dict:
+    mount = {
+        "source": config["source"],
+        "target": config["target"],
+        "type": "volume",
+    }
+    if config.get("read_only"):
+        mount["read_only"] = True
+    return mount
+
+
+def _volume_provision_commands(resource_config: dict, config: dict) -> tuple[tuple[str, ...], ...]:
+    command = ["docker", "volume", "create"]
+    driver = config.get("driver") or resource_config.get("driver")
+    if driver:
+        command.extend(["--driver", str(driver)])
+    labels = resource_config.get("labels")
+    if isinstance(labels, dict):
+        for key, value in sorted(labels.items()):
+            command.extend(["--label", f"{key}={value}"])
+    command.append(str(config["source"]))
+    return (tuple(command),)
+
+
+def _volume_safe_name(value: object) -> str:
+    name = re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(value)).strip("_.-").lower()
+    return name or "deployer_volume"
 
 
 def _postgres_provision_commands(resource_config: dict, binding_config: dict) -> tuple[tuple[str, ...], ...]:

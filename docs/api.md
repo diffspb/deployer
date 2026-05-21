@@ -219,6 +219,26 @@ GET  /api/environments/dev/projects/tasktrack/resource-bindings/app-db/plan
 POST /api/environments/dev/projects/tasktrack/resource-bindings/app-db/apply
 ```
 
+Docker volume resources use the same plan/apply endpoints. A `docker-volumes` binding must define a mount target
+either in binding config or in an existing mount. `apply` creates the named Docker volume and stores the generated
+mount on the binding.
+
+```json
+{
+  "name": "uploads",
+  "resource_name": "docker-volumes",
+  "component": "backend",
+  "config": {
+    "target": "/app/uploads"
+  },
+  "outputs": {},
+  "mounts": []
+}
+```
+
+By default, the volume name is derived from `<environment>_<project>_<binding>`. Binding config may override it with
+`source` or `volume`. Resource or binding config may set `driver`.
+
 Apply request:
 
 ```json
@@ -230,7 +250,7 @@ Apply request:
 Current limitations:
 
 - Postgres provider stores generated passwords as plain binding config until secret storage is implemented;
-- Docker volumes are referenced in compose overrides but are not created/managed by deployer yet;
+- Docker volumes are created and mounted by apply, but deployer never deletes volume data yet;
 - secrets are stored as plain config/output values until secret storage is implemented.
 
 `healthcheck_path` is optional. When set, the UI shows it next to the public endpoint and stores it in the

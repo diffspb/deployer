@@ -331,6 +331,51 @@ def test_catalog_managed_postgres_apply_dry_run_does_not_update_binding(tmp_path
     assert binding.outputs == {}
 
 
+def test_catalog_managed_volume_binding_plan_apply_and_override(tmp_path: Path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "docker-compose.yml").write_text("services:\n  app:\n    image: nginx:alpine\n")
+    state = StateStore(tmp_path / "state.db")
+
+    class Runner:
+        def __init__(self):
+            self.commands = []
+
+        def run(self, args, cwd, env=None):
+            self.commands.append(tuple(args))
+            return CommandResult(tuple(args), 0, "created\n")
+
+    runner = Runner()
+    catalog = ServiceCatalog(state, runtime_dir=tmp_path / "runtime", runner=runner)
+    catalog.add_project_local("dev", "tasktrack", source)
+    catalog.add_component("dev", "tasktrack", "backend", mode="compose", compose_service="app")
+    catalog.add_environment_resource("dev", "docker-volumes", "docker-volumes", config={"driver": "local"})
+    catalog.bind_project_resource(
+        "dev",
+        "tasktrack",
+        "uploads",
+        "docker-volumes",
+        component="backend",
+        config={"target": "/app/uploads"},
+    )
+
+    plan = catalog.plan_project_resource_binding("dev", "tasktrack", "uploads")
+
+    assert plan.config["source"] == "dev_tasktrack_uploads"
+    assert plan.config["target"] == "/app/uploads"
+    assert plan.commands == (("docker", "volume", "create", "--driver", "local", "dev_tasktrack_uploads"),)
+
+    applied, log = catalog.apply_project_resource_binding("dev", "tasktrack", "uploads")
+    binding = state.require_project_resource_binding("dev", "tasktrack", "uploads")
+    override = render_project_override(catalog.project_spec("dev", "tasktrack"))
+
+    assert applied.config["source"] == "dev_tasktrack_uploads"
+    assert binding.mounts == ({"source": "dev_tasktrack_uploads", "target": "/app/uploads", "type": "volume"},)
+    assert runner.commands == [("docker", "volume", "create", "--driver", "local", "dev_tasktrack_uploads")]
+    assert "updated binding dev/tasktrack/uploads" in log
+    assert "dev_tasktrack_uploads:/app/uploads" in override
+
+
 def test_catalog_allows_same_project_name_in_different_environments(tmp_path: Path):
     source = tmp_path / "source"
     source.mkdir()

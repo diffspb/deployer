@@ -327,7 +327,9 @@ deployer bindings add dev tasktrack app-db --resource postgres-main --component 
 deployer bindings plan dev tasktrack app-db
 deployer bindings apply dev tasktrack app-db
 deployer bindings add dev tasktrack uploads --resource docker-volumes --component backend \
-  --mount dev_tasktrack_uploads:/app/uploads
+  --config target=/app/uploads
+deployer bindings plan dev tasktrack uploads
+deployer bindings apply dev tasktrack uploads
 
 deployer projects env-set dev tasktrack APP_ENV=dev
 deployer deploy dev tasktrack --ref dev

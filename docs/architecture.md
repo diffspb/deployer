@@ -164,8 +164,10 @@ The Postgres provider supports plan/apply for project bindings. It derives defau
 `admin_dsn` or `docker exec <container> psql`, and stores the generated `DATABASE_URL` in binding outputs.
 Generated passwords are still stored as plain binding config until secret storage is implemented.
 
-Docker volume mounts already use the same binding model, but volume lifecycle is not managed yet. A future volume
-provider must create volumes explicitly and must not delete data without a separate destructive confirmation flow.
+The Docker volume provider supports plan/apply for project bindings. It creates named volumes with
+`docker volume create`, stores the resulting mount on the binding, and renders that mount into the deployer-owned
+compose override. It deliberately does not delete volume data; destructive volume operations require a separate
+confirmation model.
 
 Legacy `dependencies` remain available for compatibility and manual env output injection, but new work should use
 resources and bindings.
