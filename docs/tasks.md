@@ -180,8 +180,29 @@ Target information architecture:
   bindings, deploy policy/webhooks, deploy history/jobs, and render preview.
 - Job page: pipeline steps, command/output stream, selected commit/ref, timings,
   and final status.
-- Add project wizard: source, deploy mode, components, endpoints, resources/env,
-  and preview before saving/deploying.
+- Add project wizard: source fetch, repository inspection/autodetect, deploy
+  mode, components, endpoints, resources/env, and preview before saving or
+  deploying.
+
+Interaction rules:
+
+- Main pages must not contain inline create/edit forms with fields and an
+  immediate `add` button. Lists and tables should show data and provide clear
+  actions only.
+- Create/edit flows must open a focused modal, drawer, or full wizard depending
+  on complexity. Small edits can use a modal/drawer; multi-step setup must use a
+  wizard.
+- Forms must be cancellable without changing state and must not be reset by job
+  updates or status refreshes.
+- Destructive actions must use explicit confirmation dialogs.
+- Add-project is always a wizard, not a single form.
+- The wizard must be designed around future automatic project analysis: after
+  source selection the deployer should fetch/prepare the repository, inspect
+  key files, and use findings as suggestions that the operator can accept or
+  override.
+- Initial autodetect targets: compose files, Dockerfiles, common component
+  directories, `.env`/`.env.example` files, exposed ports, package manifests,
+  and obvious healthcheck hints.
 
 Implementation phases:
 
@@ -200,13 +221,16 @@ Implementation phases:
 6. [ ] Implement CRUD forms as guided drawers/modals instead of prompts: project,
    component, endpoint, env var, environment resource, resource binding, deploy
    policy, webhook settings.
-7. [ ] Implement add-project wizard using the prototype flow, with render preview
-   before final save/deploy.
+7. [ ] Implement add-project wizard using the prototype flow: source, fetch,
+   repository inspection suggestions, deploy policy, components, endpoints,
+   resources/env, and render preview before final save/deploy.
 8. [ ] Remove or hide legacy compatibility UI paths: global services,
    runtime-targets, attach/detach, and dependency creation.
-9. [ ] Add frontend tests for routing/state rendering and API client behavior;
+9. [ ] Add repository inspection API support if current endpoints cannot support
+   the wizard without frontend-only guessing.
+10. [ ] Add frontend tests for routing/state rendering and API client behavior;
    keep backend/API tests green.
-10. [ ] Run an architecture review: UI only calls API, no Docker logic in UI,
+11. [ ] Run an architecture review: UI only calls API, no Docker logic in UI,
     no hidden fixed `dev/prod` assumptions, no global polling, destructive
     actions require confirmation, and forms survive job/status updates.
 
@@ -220,6 +244,10 @@ Acceptance criteria:
 - Webhook auto/gated configuration is visible and editable.
 - Resource bindings use a guided flow with plan/apply/preview instead of raw
   prompt-style JSON entry.
+- No primary page uses inline add/edit forms; create/edit operations happen in
+  focused modals, drawers, or wizards.
+- Add-project fetches or prepares the source before component configuration and
+  shows repository-derived suggestions when inspection data is available.
 - Frontend build/version metadata is visible after deploy, so stale UI is easy
   to detect.
 - Manual verification checklist is documented before server rollout.
