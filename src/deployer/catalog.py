@@ -226,6 +226,30 @@ class ServiceCatalog:
         except KeyError as exc:
             raise CatalogError(f"Unknown project: {environment}/{name}") from exc
 
+    def update_project_policy(
+        self,
+        environment: str,
+        name: str,
+        deploy_mode: str,
+        deploy_source: str | None = None,
+        deploy_pattern: str | None = None,
+        deploy_pattern_type: str | None = None,
+    ) -> EnvironmentProjectRecord:
+        _validate_target_name(environment)
+        _validate_service_name(name)
+        _validate_deploy_policy(deploy_mode, deploy_source, deploy_pattern, deploy_pattern_type)
+        try:
+            return self.state.update_project_policy(
+                environment,
+                name,
+                deploy_mode,
+                deploy_source,
+                deploy_pattern,
+                deploy_pattern_type,
+            )
+        except KeyError as exc:
+            raise CatalogError(f"Unknown project: {environment}/{name}") from exc
+
     def remove_project(self, environment: str, name: str, delete_files: bool = False) -> bool:
         _validate_target_name(environment)
         _validate_service_name(name)

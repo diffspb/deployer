@@ -96,6 +96,13 @@ class AddProjectRequest(BaseModel):
     deploy_pattern_type: str | None = None
 
 
+class UpdateProjectPolicyRequest(BaseModel):
+    deploy_mode: str = "manual"
+    deploy_source: str | None = None
+    deploy_pattern: str | None = None
+    deploy_pattern_type: str | None = None
+
+
 class AddComponentRequest(BaseModel):
     name: str
     mode: str = Field(default="compose", pattern="^(compose|build|image)$")
@@ -335,6 +342,23 @@ def create_app(config: DeployerConfig | None = None) -> FastAPI:
 
     @app.get("/api/environments/{environment}/projects/{project}")
     def get_environment_project(environment: str, project: str, catalog: CatalogDep) -> dict:
+        return _project_detail_payload(catalog, environment, project)
+
+    @app.patch("/api/environments/{environment}/projects/{project}")
+    def update_environment_project_policy(
+        environment: str,
+        project: str,
+        payload: UpdateProjectPolicyRequest,
+        catalog: CatalogDep,
+    ) -> dict:
+        catalog.update_project_policy(
+            environment,
+            project,
+            payload.deploy_mode,
+            deploy_source=payload.deploy_source,
+            deploy_pattern=payload.deploy_pattern,
+            deploy_pattern_type=payload.deploy_pattern_type,
+        )
         return _project_detail_payload(catalog, environment, project)
 
     @app.delete("/api/environments/{environment}/projects/{project}")

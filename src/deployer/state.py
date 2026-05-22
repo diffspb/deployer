@@ -730,6 +730,35 @@ class StateStore:
         self._update_project_env_vars(project.id, env_vars)
         return self.require_project(environment, name)
 
+    def update_project_policy(
+        self,
+        environment: str,
+        name: str,
+        deploy_mode: str,
+        deploy_source: str | None,
+        deploy_pattern: str | None,
+        deploy_pattern_type: str | None,
+    ) -> EnvironmentProjectRecord:
+        project = self.require_project(environment, name)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE environment_projects
+                SET deploy_mode = ?, deploy_source = ?, deploy_pattern = ?,
+                    deploy_pattern_type = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    deploy_mode,
+                    deploy_source,
+                    deploy_pattern,
+                    deploy_pattern_type,
+                    _now(),
+                    project.id,
+                ),
+            )
+        return self.require_project(environment, name)
+
     def unset_project_env_var(self, environment: str, name: str, key: str) -> EnvironmentProjectRecord:
         project = self.require_project(environment, name)
         env_vars = dict(project.env_vars)

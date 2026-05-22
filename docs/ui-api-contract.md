@@ -27,6 +27,7 @@ inside their owning environment.
 ## Project Pages
 
 - `GET /api/environments/{environment}/projects/{project}`
+- `PATCH /api/environments/{environment}/projects/{project}`
 - `POST /api/environments/{environment}/projects`
 - `DELETE /api/environments/{environment}/projects/{project}`
 - `GET /api/environments/{environment}/projects/{project}/preview`

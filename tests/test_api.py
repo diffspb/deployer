@@ -337,6 +337,20 @@ services:
     assert response.json()["endpoint"]["healthcheck_path"] == "/ready"
 
     response = client.patch(
+        "/api/environments/dev/projects/tasktrack",
+        json={
+            "deploy_mode": "webhook_gated",
+            "deploy_source": "tag",
+            "deploy_pattern": "^v[0-9]+$",
+            "deploy_pattern_type": "regex",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["deploy_mode"] == "webhook_gated"
+    assert response.json()["deploy_source"] == "tag"
+    assert response.json()["deploy_pattern"] == "^v[0-9]+$"
+
+    response = client.patch(
         "/api/environments/dev/projects/tasktrack/dependencies/postgres",
         json={
             "name": "postgres",

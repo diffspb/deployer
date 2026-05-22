@@ -221,6 +221,14 @@ Implementation phases:
 6. [ ] Implement CRUD forms as guided drawers/modals instead of prompts: project,
    component, endpoint, env var, environment resource, resource binding, deploy
    policy, webhook settings.
+   - [x] Component add/edit modal.
+   - [x] Endpoint add/edit modal.
+   - [x] Env var add/edit/delete modal.
+   - [x] Project deploy policy modal.
+   - [ ] Environment resource modal.
+   - [ ] Resource binding wizard/modal.
+   - [ ] Project create/edit wizard.
+   - [ ] Webhook settings refinements.
 7. [ ] Implement add-project wizard using the prototype flow: source, fetch,
    repository inspection suggestions, deploy policy, components, endpoints,
    resources/env, and render preview before final save/deploy.

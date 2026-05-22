@@ -920,6 +920,43 @@
     return `<tr><td colspan="${columns}" class="empty-cell">${escapeHtml(text)}</td></tr>`;
   }
 
+  function option(value, selected, label = value || "-") {
+    return `<option value="${attr(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
+  }
+
+  function formatEnvLines(values) {
+    return Object.entries(values || {}).map(([key, value]) => `${key}=${value}`).join("\n");
+  }
+
+  function parseEnvLines(value) {
+    const env = {};
+    for (const rawLine of value.split("\n")) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const index = line.indexOf("=");
+      if (index <= 0) throw new Error(`Invalid env line: ${line}`);
+      env[line.slice(0, index).trim()] = line.slice(index + 1);
+    }
+    return env;
+  }
+
+  function optional(value) {
+    const trimmed = String(value || "").trim();
+    return trimmed ? trimmed : null;
+  }
+
+  function optionalNumber(value) {
+    const trimmed = String(value || "").trim();
+    return trimmed ? Number(trimmed) : null;
+  }
+
+  function splitList(value) {
+    return String(value || "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
   function renderWizardSteps(active) {
     const steps = ["source", "inspect", "policy", "components", "endpoints", "resources", "preview"];
     return `
@@ -935,6 +972,10 @@
     if (state.modal.type === "logs") return renderLogsModal(state.modal);
     if (state.modal.type === "preview") return renderPreviewModal(state.modal);
     if (state.modal.type === "add-project") return renderAddProjectModal(state.modal);
+    if (state.modal.type === "component") return renderComponentModal(state.modal);
+    if (state.modal.type === "endpoint") return renderEndpointModal(state.modal);
+    if (state.modal.type === "env-var") return renderEnvVarModal(state.modal);
+    if (state.modal.type === "policy") return renderPolicyModal(state.modal);
     return renderPlaceholderModal(state.modal);
   }
 
@@ -1065,6 +1106,191 @@
     `;
   }
 
+  function renderComponentModal(modal) {
+    const project = projectDetail(modal.environment, modal.project);
+    const component = (project?.components || []).find((item) => item.name === modal.name) || {};
+    const editing = Boolean(component.name);
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <section class="modal" data-modal>
+          <div class="modal-head">
+            <h2>${editing ? "Edit" : "Add"} component</h2>
+            <button class="icon-btn" data-action="close-modal">×</button>
+          </div>
+          ${modal.error ? `<p class="bad-text">${escapeHtml(modal.error)}</p>` : ""}
+          <form data-form="component">
+            <label>Name
+              <input name="name" value="${attr(component.name || "")}" ${editing ? "readonly" : ""} required>
+            </label>
+            <label>Mode
+              <select name="mode">
+                ${option("compose", component.mode || "compose")}
+                ${option("build", component.mode || "compose")}
+                ${option("image", component.mode || "compose")}
+              </select>
+            </label>
+            <label>Compose service
+              <input name="compose_service" value="${attr(component.compose_service || "")}" placeholder="app">
+            </label>
+            <label>Build context
+              <input name="build_context" value="${attr(component.build_context || "")}" placeholder="backend">
+            </label>
+            <label>Dockerfile
+              <input name="dockerfile" value="${attr(component.dockerfile || "")}" placeholder="Dockerfile">
+            </label>
+            <label>Image
+              <input name="image" value="${attr(component.image || "")}" placeholder="nginx:alpine">
+            </label>
+            <label>Command
+              <input name="command" value="${attr(component.command || "")}" placeholder="optional">
+            </label>
+            <label>Port
+              <input name="port" type="number" min="1" max="65535" value="${attr(component.port || "")}" placeholder="8000">
+            </label>
+            <label>Env overrides
+              <textarea name="env" rows="4" placeholder="KEY=value">${attr(formatEnvLines(component.env || {}))}</textarea>
+            </label>
+            <div class="modal-actions">
+              <button type="button" class="btn" data-action="close-modal">cancel</button>
+              <button class="btn primary" type="submit">${editing ? "save" : "add"}</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `;
+  }
+
+  function renderEndpointModal(modal) {
+    const project = projectDetail(modal.environment, modal.project);
+    const endpoint = (project?.endpoints || []).find((item) => item.name === modal.name) || {};
+    const editing = Boolean(endpoint.name);
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <section class="modal" data-modal>
+          <div class="modal-head">
+            <h2>${editing ? "Edit" : "Add"} endpoint</h2>
+            <button class="icon-btn" data-action="close-modal">×</button>
+          </div>
+          ${modal.error ? `<p class="bad-text">${escapeHtml(modal.error)}</p>` : ""}
+          <form data-form="endpoint">
+            <label>Name
+              <input name="name" value="${attr(endpoint.name || "")}" ${editing ? "readonly" : ""} required>
+            </label>
+            <label>Component
+              <select name="component" required>
+                ${(project?.components || []).map((component) => option(component.name, endpoint.component || "")).join("")}
+              </select>
+            </label>
+            <label>Port
+              <input name="port" type="number" min="1" max="65535" value="${attr(endpoint.port || "")}" required>
+            </label>
+            <label>Subdomain
+              <input name="subdomain" value="${attr(endpoint.subdomain || "")}" placeholder="${attr(project?.name || "app")}">
+            </label>
+            <label>Host override
+              <input name="host" value="${attr(endpoint.host || "")}" placeholder="optional full host">
+            </label>
+            <label>Path prefix
+              <input name="path_prefix" value="${attr(endpoint.path_prefix || "")}" placeholder="/">
+            </label>
+            <label>Auth
+              <select name="auth">
+                ${option("none", endpoint.auth || "none")}
+                ${option("sso", endpoint.auth || "none")}
+              </select>
+            </label>
+            <label>Middlewares
+              <input name="middlewares" value="${attr((endpoint.middlewares || []).join(", "))}" placeholder="comma separated">
+            </label>
+            <label>Healthcheck path
+              <input name="healthcheck_path" value="${attr(endpoint.healthcheck_path || "")}" placeholder="/health">
+            </label>
+            <div class="modal-actions">
+              <button type="button" class="btn" data-action="close-modal">cancel</button>
+              <button class="btn primary" type="submit">${editing ? "save" : "add"}</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `;
+  }
+
+  function renderEnvVarModal(modal) {
+    const project = projectDetail(modal.environment, modal.project);
+    const value = modal.key ? (project?.env || {})[modal.key] : "";
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <section class="modal" data-modal>
+          <div class="modal-head">
+            <h2>${modal.key ? "Edit" : "Add"} env var</h2>
+            <button class="icon-btn" data-action="close-modal">×</button>
+          </div>
+          ${modal.error ? `<p class="bad-text">${escapeHtml(modal.error)}</p>` : ""}
+          <form data-form="env-var">
+            <label>Key
+              <input name="key" value="${attr(modal.key || "")}" ${modal.key ? "readonly" : ""} required>
+            </label>
+            <label>Value
+              <textarea name="value" rows="4" required>${attr(value || "")}</textarea>
+            </label>
+            <div class="modal-actions">
+              ${modal.key ? `<button type="button" class="btn ghost" data-action="delete-env-var">delete</button>` : ""}
+              <button type="button" class="btn" data-action="close-modal">cancel</button>
+              <button class="btn primary" type="submit">save</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `;
+  }
+
+  function renderPolicyModal(modal) {
+    const project = projectDetail(modal.environment, modal.project) || {};
+    const mode = project.deploy_mode || "manual";
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <section class="modal" data-modal>
+          <div class="modal-head">
+            <h2>Deploy policy</h2>
+            <button class="icon-btn" data-action="close-modal">×</button>
+          </div>
+          ${modal.error ? `<p class="bad-text">${escapeHtml(modal.error)}</p>` : ""}
+          <form data-form="policy">
+            <label>Mode
+              <select name="deploy_mode">
+                ${option("manual", mode)}
+                ${option("webhook_auto", mode)}
+                ${option("webhook_gated", mode)}
+              </select>
+            </label>
+            <label>Source
+              <select name="deploy_source">
+                ${option("", project.deploy_source || "")}
+                ${option("branch", project.deploy_source || "")}
+                ${option("tag", project.deploy_source || "")}
+              </select>
+            </label>
+            <label>Pattern type
+              <select name="deploy_pattern_type">
+                ${option("", project.deploy_pattern_type || "")}
+                ${option("exact", project.deploy_pattern_type || "")}
+                ${option("regex", project.deploy_pattern_type || "")}
+              </select>
+            </label>
+            <label>Pattern
+              <input name="deploy_pattern" value="${attr(project.deploy_pattern || "")}" placeholder="dev or ^v[0-9]+$">
+            </label>
+            <p class="muted">Manual mode ignores source and pattern. Webhook modes require source, pattern type, and pattern.</p>
+            <div class="modal-actions">
+              <button type="button" class="btn" data-action="close-modal">cancel</button>
+              <button class="btn primary" type="submit">save policy</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `;
+  }
+
   function renderPlaceholderModal(modal) {
     const title = modal.title || "Edit";
     return `
@@ -1106,6 +1332,111 @@
       state.toast = error.message;
       render();
     }
+  }
+
+  async function reloadProjectAfterMutation(environment, project, message) {
+    await loadProjectDetail(environment, project);
+    const summary = await api(`/api/environments/${encode(environment)}/projects`);
+    state.projects = state.projects
+      .filter((item) => item.environment !== environment)
+      .concat(summary.projects || [])
+      .sort((left, right) => `${left.environment}/${left.name}`.localeCompare(`${right.environment}/${right.name}`));
+    state.modal = null;
+    state.toast = message;
+    render();
+  }
+
+  function setModalError(error) {
+    state.modal = { ...state.modal, error: error.message };
+    render();
+  }
+
+  async function submitComponent(form) {
+    const modal = state.modal;
+    const name = form.elements.name.value.trim();
+    const payload = {
+      name,
+      mode: form.elements.mode.value,
+      compose_service: optional(form.elements.compose_service.value),
+      build_context: optional(form.elements.build_context.value),
+      dockerfile: optional(form.elements.dockerfile.value),
+      image: optional(form.elements.image.value),
+      command: optional(form.elements.command.value),
+      port: optionalNumber(form.elements.port.value),
+      env: parseEnvLines(form.elements.env.value || ""),
+    };
+    const editing = Boolean(modal.name);
+    const path = editing
+      ? `/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/components/${encode(modal.name)}`
+      : `/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/components`;
+    await api(path, {
+      method: editing ? "PATCH" : "POST",
+      body: JSON.stringify(payload),
+    });
+    await reloadProjectAfterMutation(modal.environment, modal.project, `Component ${name} saved`);
+  }
+
+  async function submitEndpoint(form) {
+    const modal = state.modal;
+    const name = form.elements.name.value.trim();
+    const payload = {
+      name,
+      component: form.elements.component.value,
+      port: Number(form.elements.port.value),
+      host: optional(form.elements.host.value),
+      subdomain: optional(form.elements.subdomain.value),
+      path_prefix: optional(form.elements.path_prefix.value),
+      auth: form.elements.auth.value,
+      middlewares: splitList(form.elements.middlewares.value),
+      healthcheck_path: optional(form.elements.healthcheck_path.value),
+    };
+    const editing = Boolean(modal.name);
+    const path = editing
+      ? `/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/endpoints/${encode(modal.name)}`
+      : `/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/endpoints`;
+    await api(path, {
+      method: editing ? "PATCH" : "POST",
+      body: JSON.stringify(payload),
+    });
+    await reloadProjectAfterMutation(modal.environment, modal.project, `Endpoint ${name} saved`);
+  }
+
+  async function submitEnvVar(form) {
+    const modal = state.modal;
+    const key = form.elements.key.value.trim();
+    await api(`/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/env`, {
+      method: "POST",
+      body: JSON.stringify({
+        key,
+        value: form.elements.value.value,
+      }),
+    });
+    await reloadProjectAfterMutation(modal.environment, modal.project, `Env var ${key} saved`);
+  }
+
+  async function deleteEnvVar() {
+    const modal = state.modal;
+    if (!modal?.key) return;
+    await api(`/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/env/${encode(modal.key)}`, {
+      method: "DELETE",
+    });
+    await reloadProjectAfterMutation(modal.environment, modal.project, `Env var ${modal.key} deleted`);
+  }
+
+  async function submitPolicy(form) {
+    const modal = state.modal;
+    const mode = form.elements.deploy_mode.value;
+    const payload = {
+      deploy_mode: mode,
+      deploy_source: mode === "manual" ? null : optional(form.elements.deploy_source.value),
+      deploy_pattern: mode === "manual" ? null : optional(form.elements.deploy_pattern.value),
+      deploy_pattern_type: mode === "manual" ? null : optional(form.elements.deploy_pattern_type.value),
+    };
+    await api(`/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    await reloadProjectAfterMutation(modal.environment, modal.project, "Deploy policy saved");
   }
 
   async function openLogs(environment, project) {
@@ -1182,8 +1513,51 @@
       render();
       return;
     }
+    if (action === "open-component-modal") {
+      state.modal = {
+        type: "component",
+        environment: target.dataset.env,
+        project: target.dataset.project,
+        name: target.dataset.name || "",
+      };
+      render();
+      return;
+    }
+    if (action === "open-endpoint-modal") {
+      state.modal = {
+        type: "endpoint",
+        environment: target.dataset.env,
+        project: target.dataset.project,
+        name: target.dataset.name || "",
+      };
+      render();
+      return;
+    }
+    if (action === "open-env-modal") {
+      state.modal = {
+        type: "env-var",
+        environment: target.dataset.env,
+        project: target.dataset.project,
+        key: target.dataset.key || "",
+      };
+      render();
+      return;
+    }
+    if (action === "open-policy-modal") {
+      state.modal = {
+        type: "policy",
+        environment: target.dataset.env,
+        project: target.dataset.project,
+      };
+      render();
+      return;
+    }
     if (action === "load-job") {
       loadJobDetail(Number(target.dataset.job));
+      return;
+    }
+    if (action === "delete-env-var") {
+      deleteEnvVar().catch(setModalError);
       return;
     }
     if (action === "close-modal") {
@@ -1203,6 +1577,22 @@
     event.preventDefault();
     if (form.dataset.form === "runtime") {
       submitRuntime(form);
+      return;
+    }
+    if (form.dataset.form === "component") {
+      submitComponent(form).catch(setModalError);
+      return;
+    }
+    if (form.dataset.form === "endpoint") {
+      submitEndpoint(form).catch(setModalError);
+      return;
+    }
+    if (form.dataset.form === "env-var") {
+      submitEnvVar(form).catch(setModalError);
+      return;
+    }
+    if (form.dataset.form === "policy") {
+      submitPolicy(form).catch(setModalError);
       return;
     }
     if (form.dataset.form === "add-project-draft") {
