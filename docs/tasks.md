@@ -153,6 +153,77 @@
 - [ ] Replace manual status refresh with an event-driven status mechanism.
 - [ ] Add mobile navigation for small screens.
 
+## UI Rebuild From Prototype
+
+Goal: replace the current accumulated Web UI with a new UI built from the
+`design/prototype` direction. The rewrite is intentionally a replacement, not a
+cosmetic refactor. The UI must keep the current backend API as the contract and
+must not duplicate deployment logic in frontend code.
+
+Design source:
+
+- `design/prototype/Deployer.html` is the primary hi-fi reference.
+- `design/prototype/app/*` contains the intended shell, project pages, job page,
+  add-project wizard, fake data shape, and visual language.
+- `design/prototype/Deployer Wireframes.html` is reference only; approach A
+  (environment tree + detail panel) is the chosen direction.
+
+Target information architecture:
+
+- Global shell: top bar, breadcrumbs, version/build indicator, theme toggle,
+  command/search entry point.
+- Left rail: environments as primary groups; projects are children of exactly
+  one environment.
+- Environment page: environment settings, resources, projects, recent jobs, and
+  health/status summary.
+- Project page: overview plus tabs for components, endpoints, env vars, resource
+  bindings, deploy policy/webhooks, deploy history/jobs, and render preview.
+- Job page: pipeline steps, command/output stream, selected commit/ref, timings,
+  and final status.
+- Add project wizard: source, deploy mode, components, endpoints, resources/env,
+  and preview before saving/deploying.
+
+Implementation phases:
+
+1. [ ] Freeze the current API contract used by the UI and list missing endpoints
+   before changing frontend code.
+2. [ ] Replace frontend structure with a small modular vanilla JS application:
+   shell/router, API client, state helpers, components, pages, and styles.
+3. [ ] Port the prototype visual system into production CSS: warm paper theme,
+   same-color sidebar/page background, dark theme, dense tables, badges, job log,
+   and responsive behavior.
+4. [ ] Implement read-only navigation first: environment list, environment detail,
+   project overview, project tabs, job detail, and version panel.
+5. [ ] Implement safe runtime actions: deploy, deploy candidate, restart, stop,
+   down, logs/job output, and explicit status refresh without background polling
+   that resets forms.
+6. [ ] Implement CRUD forms as guided drawers/modals instead of prompts: project,
+   component, endpoint, env var, environment resource, resource binding, deploy
+   policy, webhook settings.
+7. [ ] Implement add-project wizard using the prototype flow, with render preview
+   before final save/deploy.
+8. [ ] Remove or hide legacy compatibility UI paths: global services,
+   runtime-targets, attach/detach, and dependency creation.
+9. [ ] Add frontend tests for routing/state rendering and API client behavior;
+   keep backend/API tests green.
+10. [ ] Run an architecture review: UI only calls API, no Docker logic in UI,
+    no hidden fixed `dev/prod` assumptions, no global polling, destructive
+    actions require confirmation, and forms survive job/status updates.
+
+Acceptance criteria:
+
+- A project exists only under one environment in the UI; no Cartesian product of
+  projects and environments is shown.
+- All current tested backend features remain reachable from the new UI.
+- New UI can manually deploy `paas-test-app`, show commit/ref/job output, and
+  show endpoint/resource/env configuration.
+- Webhook auto/gated configuration is visible and editable.
+- Resource bindings use a guided flow with plan/apply/preview instead of raw
+  prompt-style JSON entry.
+- Frontend build/version metadata is visible after deploy, so stale UI is easy
+  to detect.
+- Manual verification checklist is documented before server rollout.
+
 ## Near-Term Plan
 
 1. Verify resource bindings on the server with `paas-test-app`.
