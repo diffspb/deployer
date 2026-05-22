@@ -206,14 +206,14 @@ Interaction rules:
 
 Implementation phases:
 
-1. [ ] Freeze the current API contract used by the UI and list missing endpoints
+1. [x] Freeze the current API contract used by the UI and list missing endpoints
    before changing frontend code.
-2. [ ] Replace frontend structure with a small modular vanilla JS application:
+2. [x] Replace frontend structure with a small modular vanilla JS application:
    shell/router, API client, state helpers, components, pages, and styles.
-3. [ ] Port the prototype visual system into production CSS: warm paper theme,
+3. [x] Port the prototype visual system into production CSS: warm paper theme,
    same-color sidebar/page background, dark theme, dense tables, badges, job log,
    and responsive behavior.
-4. [ ] Implement read-only navigation first: environment list, environment detail,
+4. [x] Implement read-only navigation first: environment list, environment detail,
    project overview, project tabs, job detail, and version panel.
 5. [ ] Implement safe runtime actions: deploy, deploy candidate, restart, stop,
    down, logs/job output, and explicit status refresh without background polling
