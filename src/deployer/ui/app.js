@@ -957,6 +957,42 @@
       .filter(Boolean);
   }
 
+  function parseJson(value, fallback) {
+    const trimmed = String(value || "").trim();
+    if (!trimmed) return fallback;
+    return JSON.parse(trimmed);
+  }
+
+  function parseCsvLines(value) {
+    return String(value || "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => line.split(",").map((item) => item.trim()));
+  }
+
+  function defaultResourceConfig(type) {
+    if (type === "postgres") {
+      return {
+        container: "compose-postgres-keycloak-1",
+        admin_user: "postgres",
+        admin_database: "postgres",
+      };
+    }
+    if (type === "docker-volumes") return {};
+    return {};
+  }
+
+  function updateAddProjectDraftFromForm(form) {
+    const modal = state.modal;
+    const draft = { ...(modal.draft || {}) };
+    for (const element of form.elements) {
+      if (!element.name) continue;
+      draft[element.name] = element.value;
+    }
+    state.modal = { ...modal, draft };
+  }
+
   function renderWizardSteps(active) {
     const steps = ["source", "inspect", "policy", "components", "endpoints", "resources", "preview"];
     return `
@@ -976,6 +1012,8 @@
     if (state.modal.type === "endpoint") return renderEndpointModal(state.modal);
     if (state.modal.type === "env-var") return renderEnvVarModal(state.modal);
     if (state.modal.type === "policy") return renderPolicyModal(state.modal);
+    if (state.modal.type === "environment-resource") return renderEnvironmentResourceModal(state.modal);
+    if (state.modal.type === "resource-binding") return renderResourceBindingModal(state.modal);
     return renderPlaceholderModal(state.modal);
   }
 
@@ -1052,6 +1090,8 @@
 
   function renderAddProjectModal(modal) {
     const environment = modal.environment || state.environments[0]?.name || "";
+    const step = modal.step || 1;
+    const draft = modal.draft || {};
     return `
       <div class="modal-backdrop" data-action="close-modal">
         <section class="modal wide" data-modal>
@@ -1059,49 +1099,145 @@
             <h2>Add project wizard</h2>
             <button class="icon-btn" data-action="close-modal">×</button>
           </div>
-          ${renderWizardSteps(1)}
-          <div class="wizard-layout">
-            <div class="paper-card flat">
-              <h3>Step 1 · Source</h3>
-              <p>Select an environment and source. The next backend step will fetch the repository and inspect files before component configuration.</p>
-              <form data-form="add-project-draft">
-                <label>Environment
-                  <select name="environment">
-                    ${state.environments.map((env) => `<option value="${attr(env.name)}" ${env.name === environment ? "selected" : ""}>${escapeHtml(env.name)}</option>`).join("")}
-                  </select>
-                </label>
-                <label>Project name
-                  <input name="name" placeholder="tasktrack">
-                </label>
-                <label>Source type
-                  <select name="source_type">
-                    <option value="git">git</option>
-                    <option value="local">local</option>
-                  </select>
-                </label>
-                <label>Git URL or local path
-                  <input name="source" placeholder="git@github.com:org/repo.git">
-                </label>
-                <label>Default ref
-                  <input name="default_ref" placeholder="main">
-                </label>
-                <div class="modal-actions">
-                  <button type="button" class="btn" data-action="close-modal">cancel</button>
-                  <button type="submit" class="btn primary">save draft</button>
-                </div>
-              </form>
+          ${renderWizardSteps(step)}
+          ${modal.error ? `<p class="bad-text">${escapeHtml(modal.error)}</p>` : ""}
+          <form data-form="add-project-wizard">
+            ${step === 1 ? renderAddProjectSourceStep(environment, draft) : ""}
+            ${step === 2 ? renderAddProjectInspectStep(draft) : ""}
+            ${step === 3 ? renderAddProjectPolicyStep(draft) : ""}
+            ${step === 4 ? renderAddProjectComponentsStep(draft) : ""}
+            ${step === 5 ? renderAddProjectEndpointsStep(draft) : ""}
+            ${step === 6 ? renderAddProjectResourcesStep(draft) : ""}
+            ${step === 7 ? renderAddProjectPreviewStep(draft) : ""}
+            <div class="modal-actions">
+              <button type="button" class="btn" data-action="close-modal">cancel</button>
+              ${step > 1 ? `<button type="button" class="btn" data-action="wizard-back">back</button>` : ""}
+              ${step < 7 ? `<button type="button" class="btn primary" data-action="wizard-next">next</button>` : `<button class="btn primary" type="submit">create project</button>`}
             </div>
-            <div class="paper-card flat">
-              <h3>Autodetect contract</h3>
-              <ul class="notes">
-                <li>Fetch source into managed runtime workspace.</li>
-                <li>Inspect compose files, Dockerfiles, `.env` examples, ports, and manifests.</li>
-                <li>Show suggestions; never silently create runtime config.</li>
-                <li>Operator can accept, edit, or ignore each suggestion.</li>
-              </ul>
-            </div>
-          </div>
+          </form>
         </section>
+      </div>
+    `;
+  }
+
+  function renderAddProjectSourceStep(environment, draft) {
+    return `
+      <div class="wizard-layout">
+        <div class="paper-card flat">
+          <h3>Step 1 · Source</h3>
+          <p>Select source first. Repository inspection will become the next backend step; this wizard already reserves the slot.</p>
+          <label>Environment
+            <select name="environment">
+              ${state.environments.map((env) => `<option value="${attr(env.name)}" ${env.name === (draft.environment || environment) ? "selected" : ""}>${escapeHtml(env.name)}</option>`).join("")}
+            </select>
+          </label>
+          <label>Project name
+            <input name="name" value="${attr(draft.name || "")}" placeholder="tasktrack" required>
+          </label>
+          <label>Source type
+            <select name="source_type">
+              ${option("git", draft.source_type || "git")}
+              ${option("local", draft.source_type || "git")}
+            </select>
+          </label>
+          <label>Git URL or local path
+            <input name="source" value="${attr(draft.source || "")}" placeholder="git@github.com:org/repo.git" required>
+          </label>
+          <label>Default ref
+            <input name="default_ref" value="${attr(draft.default_ref || "")}" placeholder="main">
+          </label>
+          <label>Compose files
+            <input name="compose_files" value="${attr(draft.compose_files || "docker-compose.yml")}" placeholder="docker-compose.yml, docker-compose.prod.yml">
+          </label>
+        </div>
+        <div class="paper-card flat">
+          <h3>Autodetect contract</h3>
+          <ul class="notes">
+            <li>Fetch source into managed runtime workspace.</li>
+            <li>Inspect compose files, Dockerfiles, `.env` examples, ports, and manifests.</li>
+            <li>Show suggestions; never silently create runtime config.</li>
+            <li>Operator can accept, edit, or ignore each suggestion.</li>
+          </ul>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAddProjectInspectStep() {
+    return `
+      <div class="paper-card flat">
+        <h3>Step 2 · Inspect</h3>
+        <p class="muted">Repository inspection API is not implemented yet. Continue manually; the wizard structure will not change when autodetect lands.</p>
+      </div>
+    `;
+  }
+
+  function renderAddProjectPolicyStep(draft) {
+    const mode = draft.deploy_mode || "manual";
+    return `
+      <div class="paper-card flat">
+        <h3>Step 3 · Deploy policy</h3>
+        <label>Mode
+          <select name="deploy_mode">${option("manual", mode)}${option("webhook_auto", mode)}${option("webhook_gated", mode)}</select>
+        </label>
+        <label>Source
+          <select name="deploy_source">${option("", draft.deploy_source || "")}${option("branch", draft.deploy_source || "")}${option("tag", draft.deploy_source || "")}</select>
+        </label>
+        <label>Pattern type
+          <select name="deploy_pattern_type">${option("", draft.deploy_pattern_type || "")}${option("exact", draft.deploy_pattern_type || "")}${option("regex", draft.deploy_pattern_type || "")}</select>
+        </label>
+        <label>Pattern
+          <input name="deploy_pattern" value="${attr(draft.deploy_pattern || "")}" placeholder="dev or ^v[0-9]+$">
+        </label>
+      </div>
+    `;
+  }
+
+  function renderAddProjectComponentsStep(draft) {
+    return `
+      <div class="paper-card flat">
+        <h3>Step 4 · Components</h3>
+        <p class="muted">One component per line: name,mode,compose_service,build_context,dockerfile,image,port</p>
+        <textarea name="components" rows="8" placeholder="web,compose,app,,,,8000">${attr(draft.components || "")}</textarea>
+      </div>
+    `;
+  }
+
+  function renderAddProjectEndpointsStep(draft) {
+    return `
+      <div class="paper-card flat">
+        <h3>Step 5 · Endpoints</h3>
+        <p class="muted">One endpoint per line: name,component,port,subdomain,auth,healthcheck_path</p>
+        <textarea name="endpoints" rows="8" placeholder="web,web,8000,my-app,sso,/health">${attr(draft.endpoints || "")}</textarea>
+      </div>
+    `;
+  }
+
+  function renderAddProjectResourcesStep(draft) {
+    return `
+      <div class="paper-card flat">
+        <h3>Step 6 · Env and resources</h3>
+        <label>Project env vars
+          <textarea name="env" rows="6" placeholder="APP_ENV=dev">${attr(draft.env || "")}</textarea>
+        </label>
+        <p class="muted">Resource bindings can be added after project creation from the Resources tab, where plan/apply is available.</p>
+      </div>
+    `;
+  }
+
+  function renderAddProjectPreviewStep(draft) {
+    return `
+      <div class="paper-card flat">
+        <h3>Step 7 · Preview</h3>
+        <dl class="facts">
+          <dt>environment</dt><dd>${mono(draft.environment || "-")}</dd>
+          <dt>project</dt><dd>${mono(draft.name || "-")}</dd>
+          <dt>source</dt><dd>${mono(`${draft.source_type || "git"} · ${draft.source || "-"}`)}</dd>
+          <dt>policy</dt><dd>${mono(draft.deploy_mode || "manual")}</dd>
+          <dt>components</dt><dd>${mono(String(parseCsvLines(draft.components || "").length))}</dd>
+          <dt>endpoints</dt><dd>${mono(String(parseCsvLines(draft.endpoints || "").length))}</dd>
+          <dt>env vars</dt><dd>${mono(String(Object.keys(parseEnvLines(draft.env || "")).length))}</dd>
+        </dl>
       </div>
     `;
   }
@@ -1291,6 +1427,122 @@
     `;
   }
 
+  function renderEnvironmentResourceModal(modal) {
+    const config = modal.config || defaultResourceConfig(modal.resourceType || "postgres");
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <section class="modal" data-modal>
+          <div class="modal-head">
+            <h2>Add environment resource</h2>
+            <button class="icon-btn" data-action="close-modal">×</button>
+          </div>
+          ${modal.error ? `<p class="bad-text">${escapeHtml(modal.error)}</p>` : ""}
+          <form data-form="environment-resource">
+            <label>Name
+              <input name="name" value="${attr(modal.name || "")}" placeholder="postgres-main" required>
+            </label>
+            <label>Type
+              <select name="type">
+                ${option("postgres", modal.resourceType || "postgres")}
+                ${option("docker-volumes", modal.resourceType || "postgres")}
+                ${option("generic", modal.resourceType || "postgres")}
+              </select>
+            </label>
+            <label>Config JSON
+              <textarea name="config" rows="10" required>${attr(JSON.stringify(config, null, 2))}</textarea>
+            </label>
+            <div class="modal-actions">
+              <button type="button" class="btn" data-action="close-modal">cancel</button>
+              <button class="btn primary" type="submit">add resource</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    `;
+  }
+
+  function renderResourceBindingModal(modal) {
+    const project = projectDetail(modal.environment, modal.project);
+    const resources = project?.environment_resources || state.environmentResources[modal.environment] || [];
+    const step = modal.step || 1;
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <section class="modal wide" data-modal>
+          <div class="modal-head">
+            <h2>Resource binding wizard</h2>
+            <button class="icon-btn" data-action="close-modal">×</button>
+          </div>
+          <ol class="wizard-steps">
+            <li class="${step === 1 ? "active" : "done"}"><span>1</span>configure</li>
+            <li class="${step === 2 ? "active" : step > 2 ? "done" : ""}"><span>2</span>plan</li>
+            <li class="${step === 3 ? "active" : ""}"><span>3</span>apply</li>
+          </ol>
+          ${modal.error ? `<p class="bad-text">${escapeHtml(modal.error)}</p>` : ""}
+          ${step === 1 ? `
+            <form data-form="resource-binding">
+              <div class="wizard-layout">
+                <div class="paper-card flat">
+                  <h3>Binding</h3>
+                  <label>Name
+                    <input name="name" value="${attr(modal.name || "")}" placeholder="app-db" required>
+                  </label>
+                  <label>Resource
+                    <select name="resource_name" required>
+                      ${resources.map((resource) => option(resource.name, modal.resourceName || "")).join("")}
+                    </select>
+                  </label>
+                  <label>Component
+                    <select name="component">
+                      ${option("", modal.component || "")}
+                      ${(project?.components || []).map((component) => option(component.name, modal.component || "")).join("")}
+                    </select>
+                  </label>
+                  <label>Config JSON
+                    <textarea name="config" rows="7">${attr(JSON.stringify(modal.config || {}, null, 2))}</textarea>
+                  </label>
+                </div>
+                <div class="paper-card flat">
+                  <h3>Outputs and mounts</h3>
+                  <label>Outputs
+                    <textarea name="outputs" rows="5" placeholder="DATABASE_URL=...">${attr(formatEnvLines(modal.outputs || {}))}</textarea>
+                  </label>
+                  <label>Mounts JSON
+                    <textarea name="mounts" rows="5" placeholder='[{"target":"/data"}]'>${attr(JSON.stringify(modal.mounts || [], null, 2))}</textarea>
+                  </label>
+                </div>
+              </div>
+              <div class="modal-actions">
+                <button type="button" class="btn" data-action="close-modal">cancel</button>
+                <button class="btn primary" type="submit">create and plan</button>
+              </div>
+            </form>
+          ` : ""}
+          ${step === 2 ? renderBindingPlanStep(modal, false) : ""}
+          ${step === 3 ? renderBindingPlanStep(modal, true) : ""}
+        </section>
+      </div>
+    `;
+  }
+
+  function renderBindingPlanStep(modal, applied) {
+    return `
+      <div class="grid two">
+        <div class="paper-card flat">
+          <h3>${applied ? "Apply result" : "Plan"}</h3>
+          <pre class="log small">${escapeHtml(JSON.stringify(modal.plan || {}, null, 2))}</pre>
+        </div>
+        <div class="paper-card flat">
+          <h3>Log</h3>
+          <pre class="log small">${escapeHtml(modal.log || (applied ? "Applied." : "Review the plan before apply."))}</pre>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn" data-action="close-modal">${applied ? "close" : "cancel"}</button>
+        ${applied ? "" : `<button type="button" class="btn" data-action="apply-binding" data-dry-run="true">dry run apply</button><button type="button" class="btn primary" data-action="apply-binding">apply</button>`}
+      </div>
+    `;
+  }
+
   function renderPlaceholderModal(modal) {
     const title = modal.title || "Edit";
     return `
@@ -1341,6 +1593,14 @@
       .filter((item) => item.environment !== environment)
       .concat(summary.projects || [])
       .sort((left, right) => `${left.environment}/${left.name}`.localeCompare(`${right.environment}/${right.name}`));
+    state.modal = null;
+    state.toast = message;
+    render();
+  }
+
+  async function reloadEnvironmentAfterMutation(environment, message) {
+    const resources = await api(`/api/environments/${encode(environment)}/resources`);
+    state.environmentResources[environment] = resources.resources || [];
     state.modal = null;
     state.toast = message;
     render();
@@ -1439,6 +1699,129 @@
     await reloadProjectAfterMutation(modal.environment, modal.project, "Deploy policy saved");
   }
 
+  async function submitEnvironmentResource(form) {
+    const modal = state.modal;
+    const payload = {
+      name: form.elements.name.value.trim(),
+      type: form.elements.type.value,
+      config: parseJson(form.elements.config.value, {}),
+    };
+    await api(`/api/environments/${encode(modal.environment)}/resources`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    await reloadEnvironmentAfterMutation(modal.environment, `Resource ${payload.name} added`);
+  }
+
+  async function submitResourceBinding(form) {
+    const modal = state.modal;
+    const payload = {
+      name: form.elements.name.value.trim(),
+      resource_name: form.elements.resource_name.value,
+      component: optional(form.elements.component.value),
+      config: parseJson(form.elements.config.value, {}),
+      outputs: parseEnvLines(form.elements.outputs.value || ""),
+      mounts: parseJson(form.elements.mounts.value, []),
+    };
+    await api(`/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/resource-bindings`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const plan = await api(`/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/resource-bindings/${encode(payload.name)}/plan`);
+    state.modal = {
+      type: "resource-binding",
+      environment: modal.environment,
+      project: modal.project,
+      name: payload.name,
+      step: 2,
+      plan: plan.plan,
+      log: "",
+    };
+    await loadProjectDetail(modal.environment, modal.project);
+    render();
+  }
+
+  async function applyResourceBinding(dryRun) {
+    const modal = state.modal;
+    const result = await api(`/api/environments/${encode(modal.environment)}/projects/${encode(modal.project)}/resource-bindings/${encode(modal.name)}/apply`, {
+      method: "POST",
+      body: JSON.stringify({ dry_run: dryRun }),
+    });
+    state.modal = {
+      ...modal,
+      step: 3,
+      plan: result.plan,
+      log: result.log,
+    };
+    await loadProjectDetail(modal.environment, modal.project);
+    render();
+  }
+
+  async function submitAddProjectWizard(form) {
+    updateAddProjectDraftFromForm(form);
+    const draft = state.modal.draft || {};
+    const environment = draft.environment;
+    const payload = {
+      name: draft.name,
+      source_type: draft.source_type || "git",
+      default_ref: optional(draft.default_ref),
+      compose_files: splitList(draft.compose_files || "docker-compose.yml"),
+      deploy_mode: draft.deploy_mode || "manual",
+      deploy_source: (draft.deploy_mode || "manual") === "manual" ? null : optional(draft.deploy_source),
+      deploy_pattern: (draft.deploy_mode || "manual") === "manual" ? null : optional(draft.deploy_pattern),
+      deploy_pattern_type: (draft.deploy_mode || "manual") === "manual" ? null : optional(draft.deploy_pattern_type),
+    };
+    if (payload.source_type === "git") payload.git_url = draft.source;
+    else payload.path = draft.source;
+    await api(`/api/environments/${encode(environment)}/projects`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    for (const row of parseCsvLines(draft.components || "")) {
+      const [name, mode, composeService, buildContext, dockerfile, image, port] = row;
+      if (!name) continue;
+      await api(`/api/environments/${encode(environment)}/projects/${encode(payload.name)}/components`, {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          mode: mode || "compose",
+          compose_service: optional(composeService),
+          build_context: optional(buildContext),
+          dockerfile: optional(dockerfile),
+          image: optional(image),
+          port: optionalNumber(port),
+          env: {},
+        }),
+      });
+    }
+    for (const row of parseCsvLines(draft.endpoints || "")) {
+      const [name, component, port, subdomain, auth, healthcheckPath] = row;
+      if (!name) continue;
+      await api(`/api/environments/${encode(environment)}/projects/${encode(payload.name)}/endpoints`, {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          component,
+          port: Number(port),
+          subdomain: optional(subdomain),
+          auth: auth || "none",
+          healthcheck_path: optional(healthcheckPath),
+          middlewares: [],
+        }),
+      });
+    }
+    for (const [key, value] of Object.entries(parseEnvLines(draft.env || ""))) {
+      await api(`/api/environments/${encode(environment)}/projects/${encode(payload.name)}/env`, {
+        method: "POST",
+        body: JSON.stringify({ key, value }),
+      });
+    }
+    state.modal = null;
+    state.toast = `Project ${environment}/${payload.name} created`;
+    await loadAll();
+    location.hash = `#/project/${encode(environment)}/${encode(payload.name)}/overview`;
+  }
+
   async function openLogs(environment, project) {
     state.modal = { type: "logs", environment, project, loading: true };
     render();
@@ -1509,7 +1892,7 @@
       return;
     }
     if (action === "open-add-project") {
-      state.modal = { type: "add-project", environment: target.dataset.env || "" };
+      state.modal = { type: "add-project", environment: target.dataset.env || "", step: 1, draft: { environment: target.dataset.env || "" } };
       render();
       return;
     }
@@ -1552,12 +1935,49 @@
       render();
       return;
     }
+    if (action === "open-resource-modal") {
+      state.modal = {
+        type: "environment-resource",
+        environment: target.dataset.env,
+        resourceType: "postgres",
+      };
+      render();
+      return;
+    }
+    if (action === "open-binding-modal") {
+      state.modal = {
+        type: "resource-binding",
+        environment: target.dataset.env,
+        project: target.dataset.project,
+        step: 1,
+      };
+      render();
+      return;
+    }
     if (action === "load-job") {
       loadJobDetail(Number(target.dataset.job));
       return;
     }
     if (action === "delete-env-var") {
       deleteEnvVar().catch(setModalError);
+      return;
+    }
+    if (action === "wizard-next") {
+      const form = target.closest("form");
+      updateAddProjectDraftFromForm(form);
+      state.modal = { ...state.modal, step: Math.min(7, (state.modal.step || 1) + 1) };
+      render();
+      return;
+    }
+    if (action === "wizard-back") {
+      const form = target.closest("form");
+      updateAddProjectDraftFromForm(form);
+      state.modal = { ...state.modal, step: Math.max(1, (state.modal.step || 1) - 1) };
+      render();
+      return;
+    }
+    if (action === "apply-binding") {
+      applyResourceBinding(target.dataset.dryRun === "true").catch(setModalError);
       return;
     }
     if (action === "close-modal") {
@@ -1595,10 +2015,16 @@
       submitPolicy(form).catch(setModalError);
       return;
     }
-    if (form.dataset.form === "add-project-draft") {
-      state.toast = "Repository inspection API is the next implementation step.";
-      state.modal = null;
-      render();
+    if (form.dataset.form === "environment-resource") {
+      submitEnvironmentResource(form).catch(setModalError);
+      return;
+    }
+    if (form.dataset.form === "resource-binding") {
+      submitResourceBinding(form).catch(setModalError);
+      return;
+    }
+    if (form.dataset.form === "add-project-wizard") {
+      submitAddProjectWizard(form).catch(setModalError);
     }
   });
 

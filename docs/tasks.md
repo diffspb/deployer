@@ -149,7 +149,7 @@
 - [x] Add environment resource management UI.
 - [x] Add resource binding preview that clearly shows generated env vars and mounts before deploy.
 - [x] Hide legacy dependency creation from the main UI and mark dependencies as compatibility-only.
-- [ ] Replace prompt/basic forms for resource bindings with a guided resource binding wizard.
+- [x] Replace prompt/basic forms for resource bindings with a guided resource binding wizard.
 - [ ] Replace manual status refresh with an event-driven status mechanism.
 - [ ] Add mobile navigation for small screens.
 
@@ -225,13 +225,16 @@ Implementation phases:
    - [x] Endpoint add/edit modal.
    - [x] Env var add/edit/delete modal.
    - [x] Project deploy policy modal.
-   - [ ] Environment resource modal.
-   - [ ] Resource binding wizard/modal.
-   - [ ] Project create/edit wizard.
+   - [x] Environment resource create modal.
+   - [x] Resource binding create/plan/apply wizard.
+   - [x] Project create wizard, manual mode.
    - [ ] Webhook settings refinements.
 7. [ ] Implement add-project wizard using the prototype flow: source, fetch,
    repository inspection suggestions, deploy policy, components, endpoints,
    resources/env, and render preview before final save/deploy.
+   - [x] Manual source, deploy policy, components, endpoints, env, and create.
+   - [ ] Source fetch and repository inspection suggestions.
+   - [ ] Render preview before final save/deploy.
 8. [ ] Remove or hide legacy compatibility UI paths: global services,
    runtime-targets, attach/detach, and dependency creation.
 9. [ ] Add repository inspection API support if current endpoints cannot support
