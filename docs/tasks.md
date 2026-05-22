@@ -215,7 +215,7 @@ Implementation phases:
    and responsive behavior.
 4. [x] Implement read-only navigation first: environment list, environment detail,
    project overview, project tabs, job detail, and version panel.
-5. [ ] Implement safe runtime actions: deploy, deploy candidate, restart, stop,
+5. [x] Implement safe runtime actions: deploy, deploy candidate, restart, stop,
    down, logs/job output, and explicit status refresh without background polling
    that resets forms.
 6. [ ] Implement CRUD forms as guided drawers/modals instead of prompts: project,
@@ -228,6 +228,8 @@ Implementation phases:
    - [x] Environment resource create modal.
    - [x] Resource binding create/plan/apply wizard.
    - [x] Project create wizard, manual mode.
+   - [ ] Environment resource edit/delete with destructive confirmations.
+   - [ ] Resource binding edit/delete with destructive confirmations.
    - [ ] Webhook settings refinements.
 7. [ ] Implement add-project wizard using the prototype flow: source, fetch,
    repository inspection suggestions, deploy policy, components, endpoints,
@@ -263,14 +265,68 @@ Acceptance criteria:
   to detect.
 - Manual verification checklist is documented before server rollout.
 
-## Near-Term Plan
+## UI Completion Roadmap
 
-1. Verify resource bindings on the server with `paas-test-app`.
-2. Verify managed Postgres provider on the server with a disposable project database.
-3. Verify Docker volume provider on the server with a disposable mounted volume.
-4. Replace prompt/basic forms for resource bindings with a guided wizard.
-5. Remove compatibility `dependencies` API/CLI after resource bindings fully cover existing workflows.
-6. Return to secret storage before using provider-generated credentials for production data.
+### Stage 1: Finish Manual UI Flows
+
+Goal: make the UI comfortable for fully manual project setup without repository
+autodetect.
+
+- [x] New prototype-based shell and environment-first navigation.
+- [x] Project component add/edit modal.
+- [x] Project endpoint add/edit modal.
+- [x] Project env var add/edit/delete modal.
+- [x] Project deploy policy modal.
+- [x] Environment resource create modal.
+- [x] Resource binding create/plan/apply wizard.
+- [x] Manual add-project wizard that creates project, components, endpoints, and env vars.
+- [ ] Add real backend preview step to the add-project wizard before final save.
+- [ ] Improve validation and examples in wizard forms so malformed CSV/JSON is hard to submit accidentally.
+- [ ] Add UI smoke checklist for manual project creation, deploy, logs, preview, and resource binding plan/apply.
+
+### Stage 2: Repository Inspection
+
+Goal: add source preparation and suggestions without coupling the UI to repository
+structure guessing.
+
+- [ ] Add repository inspection API: prepare/fetch source into a temporary or managed inspection workspace.
+- [ ] Detect compose files, Dockerfiles, common component directories, `.env`/`.env.example`, package manifests, exposed ports, and healthcheck hints.
+- [ ] Return structured suggestions for components, endpoints, env vars, compose files, and deploy ref.
+- [ ] Add tests for inspection against sample repositories: compose-only, Dockerfile-only, frontend/backend split, and env-example.
+- [ ] Wire inspection results into add-project wizard as suggestions that can be accepted, edited, or ignored.
+- [ ] Keep manual entry available when inspection fails or is skipped.
+
+### Stage 3: Resource Lifecycle
+
+Goal: make managed resources safer before they are used for important data.
+
+- [ ] Add backend update/delete operations for environment resources.
+- [ ] Add backend update/delete operations for project resource bindings.
+- [ ] Define destructive confirmation model for resources, bindings, Docker volumes, databases, and generated users.
+- [ ] Add UI edit/delete flows for environment resources and bindings using explicit confirmations.
+- [ ] Add provider-specific warning copy: Postgres database/user deletion and Docker volume preservation are not the same operation.
+- [ ] Return to secret refs/storage before treating generated Postgres credentials as production-safe.
+
+### Stage 4: Webhook Operations
+
+Goal: make webhook-driven deployment understandable and debuggable from UI.
+
+- [ ] Add webhook diagnostics panel per project: last matching event, last ignored event, candidate, and why a rule matched or did not match.
+- [ ] Show GitHub delivery id, ref, commit, action, and status in a project-scoped event table.
+- [ ] Add copyable webhook URL and secret setup instructions without exposing the secret value.
+- [ ] Add clearer UI for `manual`, `webhook_auto`, and `webhook_gated` policies.
+
+### Stage 5: Legacy Cleanup And Quality
+
+Goal: remove old concepts after the environment-first UI covers the workflows.
+
+- [ ] Remove or hide legacy compatibility UI paths: global services, runtime-targets, attach/detach, and dependency creation.
+- [ ] Remove old service/runtime-target API routes after CLI/API compatibility window.
+- [ ] Remove compatibility `dependencies` API/CLI after resource bindings fully cover existing workflows.
+- [ ] Add frontend tests for routing, API client behavior, modal submit payloads, and wizard state transitions.
+- [ ] Add architecture review: UI only calls API, no Docker logic in UI, no fixed `dev/prod` assumptions, no global polling, destructive actions require confirmation, and forms survive job/status updates.
+- [ ] Add mobile navigation for small screens.
+- [ ] Replace manual status refresh with an event-driven status mechanism.
 
 ## Runtime Targets v2
 
