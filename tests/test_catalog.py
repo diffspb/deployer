@@ -370,10 +370,13 @@ def test_catalog_managed_volume_binding_plan_apply_and_override(tmp_path: Path):
     override = render_project_override(catalog.project_spec("dev", "tasktrack"))
 
     assert applied.config["source"] == "dev_tasktrack_uploads"
-    assert binding.mounts == ({"source": "dev_tasktrack_uploads", "target": "/app/uploads", "type": "volume"},)
+    assert binding.mounts == (
+        {"source": "dev_tasktrack_uploads", "target": "/app/uploads", "type": "volume", "external": True},
+    )
     assert runner.commands == [("docker", "volume", "create", "--driver", "local", "dev_tasktrack_uploads")]
     assert "updated binding dev/tasktrack/uploads" in log
     assert "dev_tasktrack_uploads:/app/uploads" in override
+    assert "external: true" in override
 
 
 def test_catalog_allows_same_project_name_in_different_environments(tmp_path: Path):

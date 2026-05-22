@@ -1433,6 +1433,7 @@ def _volume_mount(config: dict) -> dict:
         "source": config["source"],
         "target": config["target"],
         "type": "volume",
+        "external": True,
     }
     if config.get("read_only"):
         mount["read_only"] = True
