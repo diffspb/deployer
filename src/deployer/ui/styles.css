@@ -2,47 +2,51 @@
 html[data-theme="light"] {
   --bg: #faf7f0;
   --bg-2: #f1ece0;
-  --bg-3: #e6deca;
-  --ink: #1b1a16;
-  --ink-2: #4f4a40;
-  --ink-3: #8b8374;
-  --line: #1b1a16;
-  --line-soft: #c8c0ae;
+  --bg-3: #e7e0cf;
+  --ink: #1a1916;
+  --ink-2: #4a4742;
+  --ink-3: #8a857c;
+  --line: #1a1916;
+  --line-soft: #c8c1b1;
+  --line-dash: #b6ae9b;
   --accent: oklch(0.74 0.16 55);
-  --accent-strong: oklch(0.64 0.18 55);
+  --accent-strong: oklch(0.66 0.18 55);
   --accent-soft: oklch(0.94 0.06 60);
-  --ok: oklch(0.58 0.14 145);
-  --ok-bg: oklch(0.93 0.06 145);
+  --ok: oklch(0.66 0.14 145);
+  --ok-bg: oklch(0.94 0.06 145);
   --warn: oklch(0.72 0.14 75);
   --warn-bg: oklch(0.94 0.07 75);
-  --bad: oklch(0.56 0.18 28);
+  --bad: oklch(0.58 0.18 28);
   --bad-bg: oklch(0.94 0.06 28);
-  --log-bg: #17140f;
-  --log-fg: #d8cfbc;
+  --log-bg: #16140f;
+  --log-fg: #d6cdb8;
   --shadow-card: 3px 3px 0 var(--line);
   --shadow-press: 2px 2px 0 var(--line);
 }
 
 html[data-theme="dark"] {
   --bg: #1c1916;
-  --bg-2: #25211b;
-  --bg-3: #302b22;
-  --ink: #eee4d1;
-  --ink-2: #c2b8a4;
-  --ink-3: #8c8370;
-  --line: #eee4d1;
-  --line-soft: #4a453c;
+  --bg-2: #25221c;
+  --bg-3: #2f2b22;
+  --ink: #ece4d3;
+  --ink-2: #bdb6a4;
+  --ink-3: #847e6e;
+  --line: #ece4d3;
+  --line-soft: #4a4640;
+  --line-dash: #5c574d;
   --accent: oklch(0.78 0.17 55);
   --accent-strong: oklch(0.84 0.18 55);
-  --accent-soft: oklch(0.35 0.10 55);
+  --accent-soft: oklch(0.36 0.10 55);
   --ok: oklch(0.78 0.16 145);
-  --ok-bg: oklch(0.31 0.08 145);
+  --ok-bg: oklch(0.32 0.08 145);
   --warn: oklch(0.82 0.16 75);
   --warn-bg: oklch(0.34 0.08 75);
   --bad: oklch(0.72 0.18 28);
   --bad-bg: oklch(0.34 0.10 28);
   --log-bg: #0f0d0a;
-  --log-fg: #d8cfbc;
+  --log-fg: #d6cdb8;
+  --shadow-card: 3px 3px 0 var(--line);
+  --shadow-press: 2px 2px 0 var(--line);
 }
 
 * {
@@ -57,13 +61,11 @@ body,
 }
 
 body {
-  background:
-    radial-gradient(circle at 12% 8%, color-mix(in oklch, var(--accent-soft) 54%, transparent), transparent 26rem),
-    linear-gradient(135deg, var(--bg), color-mix(in oklch, var(--bg-2) 65%, var(--bg)));
+  background: var(--bg);
   color: var(--ink);
-  font-family: "Kalam", "Trebuchet MS", sans-serif;
+  font-family: "Kalam", system-ui;
   font-size: 14px;
-  line-height: 1.38;
+  line-height: 1.35;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -621,7 +623,7 @@ h3 {
 }
 
 .table td {
-  border-bottom: 1px dashed var(--line-soft);
+  border-bottom: 1px dashed var(--line-dash);
   padding: 7px 6px;
   vertical-align: top;
 }
