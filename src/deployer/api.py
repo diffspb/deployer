@@ -10,6 +10,7 @@ from typing import Annotated
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -745,6 +746,22 @@ def create_app(config: DeployerConfig | None = None) -> FastAPI:
     ) -> dict:
         return {"jobs": [_job_payload(job, log_limit=0) for job in context.state.list_jobs(service, environment, limit)]}
 
+    @app.post("/api/agent/v1/deploy", status_code=202)
+    def agent_deploy(project: AgentProjectDep, background_tasks: BackgroundTasks, context: ContextDep) -> dict:
+        return _schedule_project_runtime_job(context, background_tasks, "dev", project, "deploy", dry_run=False)
+
+    @app.get("/api/agent/v1/jobs")
+    def agent_jobs(project: AgentProjectDep, context: ContextDep) -> dict:
+        jobs = context.state.list_jobs(service=project, environment="dev", limit=20)
+        return {"project": project, "jobs": [_job_payload(job, log_limit=0) for job in jobs]}
+
+    @app.get("/api/agent/v1/jobs/{job_id}")
+    def agent_job(job_id: int, project: AgentProjectDep, context: ContextDep) -> dict:
+        job = context.state.get_job(job_id)
+        if job is None or job.environment != "dev" or job.service != project:
+            raise HTTPException(status_code=404, detail="Unknown job")
+        return _job_payload(job, log_limit=20_000)
+
     @app.get("/api/jobs/{job_id}")
     def get_job(
         job_id: int,
@@ -844,6 +861,21 @@ def get_catalog(context: Annotated[ApiContext, Depends(get_context)]) -> Service
 
 ContextDep = Annotated[ApiContext, Depends(get_context)]
 CatalogDep = Annotated[ServiceCatalog, Depends(get_catalog)]
+
+
+def get_agent_project(
+    config: Annotated[DeployerConfig, Depends(get_config)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+) -> str:
+    if not config.agent_dev_project or not config.agent_token_sha256:
+        raise HTTPException(status_code=404, detail="Agent API is disabled")
+    digest = hashlib.sha256(credentials.credentials.encode()).hexdigest() if credentials else ""
+    if not hmac.compare_digest(digest.encode(), config.agent_token_sha256.encode()):
+        raise HTTPException(status_code=401, detail="Invalid agent token", headers={"WWW-Authenticate": "Bearer"})
+    return config.agent_dev_project
+
+
+AgentProjectDep = Annotated[str, Depends(get_agent_project)]
 
 
 def _service_payload(service: ServiceRecord) -> dict:

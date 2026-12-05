@@ -142,6 +142,34 @@ The UI also shows backend/frontend version metadata, Docker image build commit/d
 with a version query string. Use `make docker-build` instead of a raw `docker build` if you want build metadata
 to include the current git commit and UTC build time.
 
+## Agent Dev Pilot
+
+The pilot lets a coding agent deploy the configured ref of one existing project in
+`dev` and read that project's job history. Operators still configure the source,
+components, endpoints and resources through the existing UI. The token grants no
+production access. Use this pilot only with a trusted repository and developers,
+since dev and prod share the Docker daemon.
+
+On the server, set `DEPLOYER_AGENT_DEV_PROJECT` and
+`DEPLOYER_AGENT_TOKEN_SHA256` in the infrastructure `.env`. Use a random
+32-byte token, store only its SHA-256 digest on the server and give the raw token
+to the agent through its runtime secret store as `DEPLOYER_AGENT_TOKEN`.
+Recreate Deployer after changing these values. Remove the digest and recreate
+Deployer to revoke access.
+
+Give the agent the Deployer base URL and the expected public health URL, along
+with these steps:
+
+1. Push the change to the project's configured ref. If a webhook already starts
+   the deploy, use its job and skip submitting a second one.
+2. Send `POST /api/agent/v1/deploy` with `Authorization: Bearer <token>` and
+   record the returned job ID. Use the same header on all agent API requests.
+3. Use `GET /api/agent/v1/jobs` to find webhook jobs. Poll
+   `GET /api/agent/v1/jobs/{id}` until `success` or `failed`. Use the job log
+   to check the fetched commit and diagnose any failure.
+4. Verify the public health endpoint and the relevant app behavior. Report the
+   job ID and commit. Keep credentials and complete job logs out of the report.
+
 ## Server Runbook
 
 Deployer is built from this repository on the server and started from the infrastructure repository.

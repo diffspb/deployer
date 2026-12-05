@@ -350,6 +350,12 @@ Goal: remove old concepts after the environment-first UI covers the workflows.
   - `stage` auto by tag regex
   - `prod` gated by release tag regex
 
+## Agent Deployment
+
+- [x] Add a single-project dev token for deploy and job inspection, with API scope tests.
+- [ ] Define a safe provisioning API for agents on an isolated dev runtime.
+- [ ] Support production release approval tied to an immutable commit.
+
 ## Architecture Review Checklist
 
 - [ ] UI does not duplicate deployment logic.

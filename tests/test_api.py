@@ -66,6 +66,41 @@ def test_api_health_and_root(tmp_path: Path):
     assert response.json()["frontend_version"]
 
 
+def test_agent_api_is_disabled_by_default(tmp_path: Path):
+    assert _client(tmp_path).get("/api/agent/v1/jobs").status_code == 404
+
+
+def test_agent_token_is_scoped_to_one_dev_project(tmp_path: Path, monkeypatch):
+    token = "test-agent-token"
+    config = DeployerConfig(
+        state_db=tmp_path / "state.db",
+        runtime_dir=tmp_path / "runtime",
+        agent_dev_project="pilot",
+        agent_token_sha256=hashlib.sha256(token.encode()).hexdigest(),
+    )
+    client = TestClient(create_app(config))
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/agent/v1/jobs").status_code == 401
+    assert client.get("/api/agent/v1/jobs", headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+    assert client.post("/api/environments/dev/projects", json={
+        "name": "pilot", "source_type": "local", "path": str(_project(tmp_path / "project")),
+    }).status_code == 201
+    state = StateStore(config.state_db)
+    prod_job = state.create_job("pilot", "prod", "deploy")
+    other_job = state.create_job("other", "dev", "deploy")
+    monkeypatch.setattr("deployer.api._run_runtime_job", lambda config, job_id: None)
+
+    response = client.post("/api/agent/v1/deploy", headers=headers, json={"environment": "prod", "ref": "other"})
+    assert response.status_code == 202
+    job = response.json()
+    assert (job["environment"], job["project"], job["ref"]) == ("dev", "pilot", None)
+    assert client.get(f"/api/agent/v1/jobs/{job['id']}", headers=headers).status_code == 200
+    assert client.get(f"/api/agent/v1/jobs/{prod_job}", headers=headers).status_code == 404
+    assert client.get(f"/api/agent/v1/jobs/{other_job}", headers=headers).status_code == 404
+    assert [row["id"] for row in client.get("/api/agent/v1/jobs", headers=headers).json()["jobs"]] == [job["id"]]
+
+
 def test_api_service_local_env_deploy_history_and_delete(tmp_path: Path):
     project = _project(tmp_path / "project")
     client = _client(tmp_path)
