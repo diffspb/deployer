@@ -963,14 +963,6 @@
     return JSON.parse(trimmed);
   }
 
-  function parseCsvLines(value) {
-    return String(value || "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => line.split(",").map((item) => item.trim()));
-  }
-
   function defaultResourceConfig(type) {
     if (type === "postgres") {
       return {
@@ -988,7 +980,12 @@
     const draft = { ...(modal.draft || {}) };
     for (const element of form.elements) {
       if (!element.name) continue;
-      draft[element.name] = element.value;
+      const [group, index, field] = element.name.split(".");
+      if (field) {
+        draft[group][Number(index)][field] = element.value;
+      } else {
+        draft[element.name] = element.value;
+      }
     }
     state.modal = { ...modal, draft };
   }
@@ -1194,35 +1191,58 @@
   }
 
   function renderAddProjectComponentsStep(draft) {
-    return `
-      <div class="paper-card flat">
-        <h3>Step 4 · Components</h3>
-        <p class="muted">One component per line: name,mode,compose_service,build_context,dockerfile,image,port</p>
-        <textarea name="components" rows="8" placeholder="web,compose,app,,,,8000">${attr(draft.components || "")}</textarea>
-      </div>
-    `;
+    return renderWizardRows(draft, "components", "Components", "component", (row, key) => `
+      ${wizardInput(row, key, "name", "Name", "app", "required")}
+      <label>Mode <select name="${key}.mode">${["compose", "build", "image"].map((mode) => option(mode, row.mode)).join("")}</select></label>
+      ${row.mode === "compose" ? wizardInput(row, key, "compose_service", "Compose service", "Defaults to component name") : ""}
+      ${row.mode === "build" ? wizardInput(row, key, "build_context", "Build context", ".") + wizardInput(row, key, "dockerfile", "Dockerfile", "Dockerfile") : ""}
+      ${row.mode === "image" ? wizardInput(row, key, "image", "Image", "nginx:alpine", "required") : ""}
+      ${wizardInput(row, key, "port", "Container port", "8000", 'type="number" min="1" max="65535"')}
+    `);
   }
 
   function renderAddProjectEndpointsStep(draft) {
-    return `
-      <div class="paper-card flat">
-        <h3>Step 5 · Endpoints</h3>
-        <p class="muted">One endpoint per line: name,component,port,subdomain,auth,healthcheck_path</p>
-        <textarea name="endpoints" rows="8" placeholder="web,web,8000,my-app,sso,/health">${attr(draft.endpoints || "")}</textarea>
-      </div>
-    `;
+    if (!draft.components?.length && !draft.endpoints?.length) return "<p>Add a component first to configure an endpoint.</p>";
+    return renderWizardRows(draft, "endpoints", "Endpoints", "endpoint", (row, key) => `
+      ${wizardInput(row, key, "name", "Name", "web", "required")}
+      <label>Component <select name="${key}.component" required>
+        ${option("", row.component, "Select a component")}
+        ${(draft.components || []).map(({ name }) => option(name, row.component)).join("")}
+      </select></label>
+      ${wizardInput(row, key, "port", "Container port", "8000", 'type="number" min="1" max="65535" required')}
+      ${wizardInput(row, key, "subdomain", "Subdomain", draft.name, "required")}
+      <label>Auth <select name="${key}.auth">${option("sso", row.auth)}${option("none", row.auth)}</select></label>
+      ${wizardInput(row, key, "healthcheck_path", "Healthcheck path", "/health")}
+    `);
   }
 
   function renderAddProjectResourcesStep(draft) {
     return `
       <div class="paper-card flat">
         <h3>Step 6 · Env and resources</h3>
-        <label>Project env vars
-          <textarea name="env" rows="6" placeholder="APP_ENV=dev">${attr(draft.env || "")}</textarea>
-        </label>
+        ${renderWizardRows(draft, "env", "Project env vars", "variable", (row, key) => `
+          ${wizardInput(row, key, "key", "Key", "APP_ENV", 'required pattern="[A-Za-z_][A-Za-z0-9_]*"')}
+          ${wizardInput(row, key, "value", "Value", "")}
+        `)}
         <p class="muted">Resource bindings can be added after project creation from the Resources tab, where plan/apply is available.</p>
       </div>
     `;
+  }
+
+  function wizardInput(row, key, field, label, placeholder, attributes = "") {
+    return `<label>${label}<input name="${key}.${field}" value="${attr(row[field] || "")}" placeholder="${attr(placeholder)}" ${attributes}></label>`;
+  }
+
+  function renderWizardRows(draft, group, title, item, renderFields) {
+    return `<div class="paper-card flat">
+      <h3>${title}</h3>
+      ${(draft[group] || []).map((row, index) => `
+        <div class="paper-card flat wizard-row">
+          <div class="wizard-fields">${renderFields(row, group + "." + index)}</div>
+          <button type="button" class="btn ghost" data-action="wizard-remove-row" data-group="${group}" data-index="${index}">remove ${item}</button>
+        </div>`).join("")}
+      <button type="button" class="btn" data-action="wizard-add-row" data-group="${group}">+ ${item}</button>
+    </div>`;
   }
 
   function renderAddProjectPreviewStep(draft) {
@@ -1234,9 +1254,9 @@
           <dt>project</dt><dd>${mono(draft.name || "-")}</dd>
           <dt>source</dt><dd>${mono(`${draft.source_type || "git"} · ${draft.source || "-"}`)}</dd>
           <dt>policy</dt><dd>${mono(draft.deploy_mode || "manual")}</dd>
-          <dt>components</dt><dd>${mono(String(parseCsvLines(draft.components || "").length))}</dd>
-          <dt>endpoints</dt><dd>${mono(String(parseCsvLines(draft.endpoints || "").length))}</dd>
-          <dt>env vars</dt><dd>${mono(String(Object.keys(parseEnvLines(draft.env || "")).length))}</dd>
+          <dt>components</dt><dd>${mono((draft.components || []).map(({ name }) => name).join(", "))}</dd>
+          <dt>endpoints</dt><dd>${mono((draft.endpoints || []).map(({ subdomain }) => subdomain).join(", "))}</dd>
+          <dt>env vars</dt><dd>${mono((draft.env || []).map(({ key }) => key).join(", "))}</dd>
         </dl>
       </div>
     `;
@@ -1777,26 +1797,24 @@
       method: "POST",
       body: JSON.stringify(payload),
     });
-    for (const row of parseCsvLines(draft.components || "")) {
-      const [name, mode, composeService, buildContext, dockerfile, image, port] = row;
-      if (!name) continue;
+    for (const row of draft.components || []) {
+      const { name, mode, compose_service, build_context, dockerfile, image, port } = row;
       await api(`/api/environments/${encode(environment)}/projects/${encode(payload.name)}/components`, {
         method: "POST",
         body: JSON.stringify({
           name,
           mode: mode || "compose",
-          compose_service: optional(composeService),
-          build_context: optional(buildContext),
-          dockerfile: optional(dockerfile),
-          image: optional(image),
+          compose_service: mode === "compose" ? optional(compose_service) || name : null,
+          build_context: mode === "build" ? optional(build_context) : null,
+          dockerfile: mode === "build" ? optional(dockerfile) : null,
+          image: mode === "image" ? optional(image) : null,
           port: optionalNumber(port),
           env: {},
         }),
       });
     }
-    for (const row of parseCsvLines(draft.endpoints || "")) {
-      const [name, component, port, subdomain, auth, healthcheckPath] = row;
-      if (!name) continue;
+    for (const row of draft.endpoints || []) {
+      const { name, component, port, subdomain, auth, healthcheck_path } = row;
       await api(`/api/environments/${encode(environment)}/projects/${encode(payload.name)}/endpoints`, {
         method: "POST",
         body: JSON.stringify({
@@ -1805,12 +1823,12 @@
           port: Number(port),
           subdomain: optional(subdomain),
           auth: auth || "none",
-          healthcheck_path: optional(healthcheckPath),
+          healthcheck_path: optional(healthcheck_path),
           middlewares: [],
         }),
       });
     }
-    for (const [key, value] of Object.entries(parseEnvLines(draft.env || ""))) {
+    for (const { key, value } of draft.env || []) {
       await api(`/api/environments/${encode(environment)}/projects/${encode(payload.name)}/env`, {
         method: "POST",
         body: JSON.stringify({ key, value }),
@@ -1962,10 +1980,36 @@
       deleteEnvVar().catch(setModalError);
       return;
     }
+    if (action === "wizard-add-row" || action === "wizard-remove-row") {
+      updateAddProjectDraftFromForm(target.closest("form"));
+      const draft = state.modal.draft;
+      const group = target.dataset.group;
+      const rows = draft[group] ||= [];
+      if (action === "wizard-remove-row") {
+        rows.splice(Number(target.dataset.index), 1);
+      } else if (group === "components") {
+        rows.push({ name: rows.length ? "" : "app", mode: "compose" });
+      } else if (group === "endpoints") {
+        const [component] = draft.components;
+        rows.push({
+          name: rows.length ? "" : "web",
+          component: draft.components.length === 1 ? component.name : "",
+          port: draft.components.length === 1 ? component.port : "",
+          subdomain: draft.name,
+          auth: "sso",
+        });
+      } else {
+        rows.push({ key: "", value: "" });
+      }
+      render();
+      return;
+    }
     if (action === "wizard-next") {
       const form = target.closest("form");
+      if (!form.reportValidity()) return;
       updateAddProjectDraftFromForm(form);
-      state.modal = { ...state.modal, step: Math.min(7, (state.modal.step || 1) + 1) };
+      const { step } = state.modal;
+      state.modal = { ...state.modal, error: "", step: Math.min(7, step + 1) };
       render();
       return;
     }
@@ -1988,6 +2032,21 @@
     }
     if (action.startsWith("open-")) {
       openPlaceholder(target.textContent.trim() || "Edit");
+    }
+  });
+
+  document.addEventListener("change", (event) => {
+    const field = event.target;
+    const form = field.closest('form[data-form="add-project-wizard"]');
+    if (!form) return;
+    if (/^components\.\d+\.mode$/.test(field.name)) {
+      updateAddProjectDraftFromForm(form);
+      render();
+    }
+    if (/^endpoints\.\d+\.component$/.test(field.name)) {
+      const port = form.elements.namedItem(field.name.replace(/\.component$/, ".port"));
+      const component = state.modal.draft.components.find(({ name }) => name === field.value);
+      if (!port.value && component?.port) port.value = component.port;
     }
   });
 
@@ -2024,6 +2083,10 @@
       return;
     }
     if (form.dataset.form === "add-project-wizard") {
+      if (state.modal.step !== 7) {
+        form.querySelector('[data-action="wizard-next"]').click();
+        return;
+      }
       submitAddProjectWizard(form).catch(setModalError);
     }
   });

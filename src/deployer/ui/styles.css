@@ -838,6 +838,17 @@ h3 {
   grid-template-columns: minmax(0, 1fr) 320px;
 }
 
+.wizard-row {
+  margin: 8px 0;
+}
+
+.wizard-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  margin-bottom: 8px;
+}
+
 .notes {
   margin: 8px 0 0;
   padding-left: 18px;

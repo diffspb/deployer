@@ -281,7 +281,7 @@ autodetect.
 - [x] Resource binding create/plan/apply wizard.
 - [x] Manual add-project wizard that creates project, components, endpoints, and env vars.
 - [ ] Add real backend preview step to the add-project wizard before final save.
-- [ ] Improve validation and examples in wizard forms so malformed CSV/JSON is hard to submit accidentally.
+- [x] Replace project wizard CSV and env textareas with editable fields and defaults.
 - [ ] Add UI smoke checklist for manual project creation, deploy, logs, preview, and resource binding plan/apply.
 
 ### Stage 2: Repository Inspection
