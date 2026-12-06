@@ -1154,7 +1154,7 @@
           <h3>Autodetect contract</h3>
           <ul class="notes">
             <li>Fetch source into managed runtime workspace.</li>
-            <li>Inspect compose files, Dockerfiles, `.env` examples, ports, and manifests.</li>
+            <li>Inspect compose files, Dockerfiles, <code>.env</code> examples, ports, and manifests.</li>
             <li>Show suggestions; never silently create runtime config.</li>
             <li>Operator can accept, edit, or ignore each suggestion.</li>
           </ul>
