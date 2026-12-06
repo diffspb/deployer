@@ -142,20 +142,28 @@ The UI also shows backend/frontend version metadata, Docker image build commit/d
 with a version query string. Use `make docker-build` instead of a raw `docker build` if you want build metadata
 to include the current git commit and UTC build time.
 
-## Agent Dev Pilot
+## Agent Deployments
 
-The pilot lets a coding agent deploy the configured ref of one existing project in
-`dev` and read that project's job history. Operators still configure the source,
-components, endpoints and resources through the existing UI. The token grants no
-production access. Use this pilot only with a trusted repository and developers,
-since dev and prod share the Docker daemon.
+Each agent token allows deploying the configured ref of one existing project in
+`dev` and reading its job history. Operators register projects, configure their
+components, endpoints and resources, and approve production releases. Use this
+workflow with trusted repositories and developers. Dev and prod share the Docker daemon.
 
-On the server, set `DEPLOYER_AGENT_DEV_PROJECT` and
-`DEPLOYER_AGENT_TOKEN_SHA256` in the infrastructure `.env`. Use a random
-32-byte token, store only its SHA-256 digest on the server and give the raw token
-to the agent through its runtime secret store as `DEPLOYER_AGENT_TOKEN`.
-Recreate Deployer after changing these values. Remove the digest and recreate
-Deployer to revoke access.
+On the server, keep `agent-tokens.json` next to the Deployer SQLite database
+(`/var/lib/deployer/agent-tokens.json` in the standard setup). The JSON object
+maps lowercase SHA-256 token digests to dev project names. Generate a separate
+random token with 32 bytes of entropy per service and give it to the agent as
+`DEPLOYER_AGENT_TOKEN` through its runtime secret store. Keep the registry
+operator-managed and update it by atomic replacement. Deployer reads it on each
+request, so removing an entry revokes access without a restart. The legacy
+single-project environment variables still grant access until removed and Deployer
+is recreated.
+
+Register each service separately in the existing `dev` and `prod` environments.
+Use a Git source for automatic delivery of changes. Atlas currently uses a local
+source on the VPS and needs a Git URL and dev ref for this workflow. Configure
+separate credentials, callback URLs and persistent data for each environment.
+For apps with their own sign-in, set endpoint auth to `none`.
 
 Give the agent the Deployer base URL and the expected public health URL, along
 with these steps:
@@ -169,6 +177,8 @@ with these steps:
    to check the fetched commit and diagnose any failure.
 4. Verify the public health endpoint and the relevant app behavior. Report the
    job ID and commit. Keep credentials and complete job logs out of the report.
+5. For production, submit the verified commit SHA for approval. The operator
+   deploys that SHA in the prod project and verifies its live version and health.
 
 ## Server Runbook
 

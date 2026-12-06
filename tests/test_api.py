@@ -1,6 +1,7 @@
 from pathlib import Path
 import hashlib
 import hmac
+import json
 
 from fastapi.testclient import TestClient
 
@@ -68,6 +69,32 @@ def test_api_health_and_root(tmp_path: Path):
 
 def test_agent_api_is_disabled_by_default(tmp_path: Path):
     assert _client(tmp_path).get("/api/agent/v1/jobs").status_code == 404
+
+
+def test_agent_token_registry_separates_projects_and_supports_revocation(tmp_path: Path):
+    client = _client_with_secret(tmp_path, "webhook-secret")
+    state = StateStore(tmp_path / "state.db")
+    atlas_job = state.create_job("atlas", "dev", "deploy")
+    other_job = state.create_job("other", "dev", "deploy")
+    registry = tmp_path / "agent-tokens.json"
+    grants = {
+        hashlib.sha256(b"atlas-token").hexdigest(): "atlas",
+        hashlib.sha256(b"other-token").hexdigest(): "other",
+    }
+    registry.write_text(json.dumps(grants))
+
+    def job(job_id, token):
+        return client.get(f"/api/agent/v1/jobs/{job_id}", headers={"Authorization": f"Bearer {token}"})
+
+    assert job(atlas_job, "atlas-token").status_code == 200
+    assert job(other_job, "other-token").status_code == 200
+    assert job(other_job, "atlas-token").status_code == 404
+    assert job(atlas_job, "other-token").status_code == 404
+    del grants[hashlib.sha256(b"atlas-token").hexdigest()]
+    registry.write_text(json.dumps(grants))
+    assert job(atlas_job, "atlas-token").status_code == 401
+    registry.write_text("invalid json")
+    assert job(other_job, "other-token").status_code == 503
 
 
 def test_agent_token_is_scoped_to_one_dev_project(tmp_path: Path, monkeypatch):

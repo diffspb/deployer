@@ -353,6 +353,8 @@ Goal: remove old concepts after the environment-first UI covers the workflows.
 ## Agent Deployment
 
 - [x] Add a single-project dev token for deploy and job inspection, with API scope tests.
+- [x] Support independent dev tokens for multiple projects with per-token revocation.
+- [ ] Move Atlas from local deployment to a Git source after confirming repository and ref. Register the remaining projects in dev and prod.
 - [ ] Define a safe provisioning API for agents on an isolated dev runtime.
 - [ ] Support production release approval tied to an immutable commit.
 

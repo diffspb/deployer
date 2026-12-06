@@ -867,12 +867,40 @@ def get_agent_project(
     config: Annotated[DeployerConfig, Depends(get_config)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
 ) -> str:
-    if not config.agent_dev_project or not config.agent_token_sha256:
+    grants = _agent_grants(config)
+    if not grants:
         raise HTTPException(status_code=404, detail="Agent API is disabled")
-    digest = hashlib.sha256(credentials.credentials.encode()).hexdigest() if credentials else ""
-    if not hmac.compare_digest(digest.encode(), config.agent_token_sha256.encode()):
-        raise HTTPException(status_code=401, detail="Invalid agent token", headers={"WWW-Authenticate": "Bearer"})
-    return config.agent_dev_project
+    if credentials:
+        digest = hashlib.sha256(credentials.credentials.encode()).hexdigest()
+        for expected, project in grants.items():
+            if hmac.compare_digest(digest, expected):
+                return project
+    raise HTTPException(status_code=401, detail="Invalid agent token", headers={"WWW-Authenticate": "Bearer"})
+
+
+def _agent_grants(config: DeployerConfig) -> dict[str, str]:
+    path = config.state_db.with_name("agent-tokens.json")
+    try:
+        grants = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        grants = {}
+    except (OSError, ValueError):
+        raise HTTPException(status_code=503, detail="Invalid agent token configuration") from None
+    if not isinstance(grants, dict) or any(
+        re.fullmatch(r"[a-f0-9]{64}", digest) is None
+        or not isinstance(project, str)
+        or not project.strip()
+        for digest, project in grants.items()
+    ):
+        raise HTTPException(status_code=503, detail="Invalid agent token configuration")
+    if config.agent_dev_project and config.agent_token_sha256:
+        digest = config.agent_token_sha256
+        if re.fullmatch(r"[a-f0-9]{64}", digest) is None or (
+            digest in grants and grants[digest] != config.agent_dev_project
+        ):
+            raise HTTPException(status_code=503, detail="Invalid agent token configuration")
+        grants[digest] = config.agent_dev_project
+    return grants
 
 
 AgentProjectDep = Annotated[str, Depends(get_agent_project)]
