@@ -225,8 +225,19 @@ of a generated router name. A host-wide route and a narrower path can coexist.
 `auth: none`. Deployer сверяет адрес возврата и содержимое подготовленного
 файла до пересоздания контейнеров, монтирует файл только на чтение и выставляет
 `PROBE_CONFIG`. Затем проверяет Discovery и JWKS из запущенного компонента.
-Фактический вход проверяется отдельно. Смена регистрации через Deployer пока
-не реализована.
+Фактический вход проверяется отдельно.
+
+Для смены регистрации подготовьте вторую регистрацию в Checkpoint и отдельный
+версионированный файл, сохранив предыдущую пару. Команда
+`deployer bindings checkpoint-rotate dev checkpoint probe-oidc CLIENT_ID client-v2.json`
+показывает план. Повторите её с `--apply-version` и значением `version` из
+плана, затем отдельно запустите деплой и проверьте вход.
+
+`deployer bindings checkpoint-history dev checkpoint probe-oidc` показывает
+журнал с пользователем ОС, идентификаторами клиентов и именами файлов.
+Для возврата используйте `deployer bindings checkpoint-rollback dev checkpoint probe-oidc CHANGE_ID`
+с ID последнего изменения. Просмотрите план, примените его с `--apply-version`
+и повторите деплой. Регистрации создаются и отключаются в Checkpoint.
 
 ## Agent Deployments
 

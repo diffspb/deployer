@@ -5,7 +5,7 @@ import secrets
 import shlex
 import shutil
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import EllipsisType
 
@@ -13,7 +13,7 @@ from deployer.engine import CommandResult, DeployResult, DeploymentEngine
 from deployer.errors import CommandError, DeployerError
 from deployer.manifest import load_manifest
 from deployer.oidc_probe import validate_issuer
-from deployer.project_spec import build_project_spec, project_file_secret_root
+from deployer.project_spec import build_project_spec, project_file_secret_root, validate_checkpoint_file
 from deployer.runner import CommandRunner
 from deployer.state import (
     DeploymentRecord,
@@ -597,6 +597,52 @@ class ServiceCatalog:
             raise CatalogError(f"Unknown project resource binding target: {environment}/{project}/{resource_name}") from exc
         except sqlite3.IntegrityError as exc:
             raise CatalogError(f"Resource binding already exists: {environment}/{project}/{name}") from exc
+
+    def checkpoint_client_history(self, environment: str, project: str, name: str) -> list[dict]:
+        return self.state.checkpoint_client_history(self._checkpoint_binding(environment, project, name).id)
+
+    def _checkpoint_binding(self, environment: str, project: str, name: str) -> ProjectResourceBindingRecord:
+        binding = self.state.get_project_resource_binding(environment, project, name)
+        if binding is None or not binding.mounts or binding.mounts[0].get("type") != "checkpoint-client":
+            raise CatalogError("Unknown Checkpoint client binding")
+        return binding
+
+    def change_checkpoint_client(
+        self, environment: str, project: str, name: str, *,
+        client_id: str | None = None, reference: str | None = None,
+        rollback: int | None = None, expected_version: str | None = None, actor: str = "",
+    ) -> dict:
+        binding = self._checkpoint_binding(environment, project, name)
+        before = {"client_id": binding.config["client_id"], "reference": Path(binding.mounts[0]["source"]).name}
+        if rollback is not None:
+            history = self.state.checkpoint_client_history(binding.id)
+            event = history[0] if history else None
+            if event is None or event["id"] != rollback or before != event["after"]:
+                raise CatalogError("Rollback must refer to the latest change whose result is still selected")
+            client_id, reference = event["before"]["client_id"], event["before"]["reference"]
+        if not client_id or not client_id.strip() or not reference:
+            raise CatalogError("Client ID and file reference are required")
+        if reference == before["reference"]:
+            raise CatalogError("Use a different versioned file; keep the old file for rollback")
+        mount = _file_secret_mount(environment, project, {"reference": reference}, {"target": binding.mounts[0]["target"]})
+        mount["type"] = "checkpoint-client"
+        config = {**binding.config, "client_id": client_id}
+        current = self.project_spec(environment, project)
+        selected = next(item for item in current.checkpoint_bindings if item.component == binding.component)
+        validate_checkpoint_file(
+            replace(selected, client_id=client_id, source=Path(mount["source"])),
+            project_file_secret_root(environment, project),
+        )
+        plan = {"binding": name, "component": binding.component, "issuer": config["issuer"],
+                "redirect_uri": config["redirect_uri"], "before": before,
+                "after": {"client_id": client_id, "reference": reference}, "version": binding.updated_at}
+        if expected_version is not None:
+            if expected_version != binding.updated_at:
+                raise CatalogError("Binding changed after preview; generate a new plan")
+            if not actor:
+                raise CatalogError("An operator identity is required")
+            self.state.replace_checkpoint_client(binding, config, mount, actor, "rollback" if rollback is not None else "rotate")
+        return plan
 
     def plan_project_resource_binding(
         self,

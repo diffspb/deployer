@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import pwd
 import sys
 from pathlib import Path
 
@@ -474,6 +477,18 @@ def _handle_resources(args: argparse.Namespace, catalog: ServiceCatalog) -> int:
 
 
 def _handle_bindings(args: argparse.Namespace, catalog: ServiceCatalog) -> int:
+    if args.bindings_command == "checkpoint-history":
+        print(json.dumps(catalog.checkpoint_client_history(args.environment, args.project, args.name), indent=2))
+        return 0
+    if args.bindings_command in {"checkpoint-rotate", "checkpoint-rollback"}:
+        plan = catalog.change_checkpoint_client(
+            args.environment, args.project, args.name,
+            client_id=getattr(args, "client_id", None), reference=getattr(args, "reference", None),
+            rollback=getattr(args, "change_id", None), expected_version=args.apply_version,
+            actor=pwd.getpwuid(os.getuid()).pw_name,
+        )
+        print(json.dumps(plan, indent=2))
+        return 0
     if args.bindings_command == "add":
         binding = catalog.bind_project_resource(
             args.environment,
@@ -994,6 +1009,19 @@ def _parser() -> argparse.ArgumentParser:
     bindings_apply.add_argument("project")
     bindings_apply.add_argument("name")
     bindings_apply.add_argument("--dry-run", action="store_true")
+
+    for action in ("rotate", "rollback", "history"):
+        checkpoint = bindings_subparsers.add_parser(f"checkpoint-{action}")
+        _add_catalog_options(checkpoint)
+        for field in ("environment", "project", "name"):
+            checkpoint.add_argument(field)
+        if action == "rotate":
+            checkpoint.add_argument("client_id")
+            checkpoint.add_argument("reference")
+        elif action == "rollback":
+            checkpoint.add_argument("change_id", type=int)
+        if action != "history":
+            checkpoint.add_argument("--apply-version")
 
     runtime_targets = subparsers.add_parser("runtime-targets")
     runtime_targets.add_argument("--state-db", type=Path, default=config.state_db)

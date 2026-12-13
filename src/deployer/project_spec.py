@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -90,6 +92,27 @@ class CheckpointBinding:
 
 def project_file_secret_root(environment: str, project: str) -> Path:
     return Path("/etc/deployer/file-secrets") / environment / project
+
+
+def validate_checkpoint_file(binding: CheckpointBinding, root: Path) -> None:
+    config = None
+    try:
+        source = binding.source
+        if source.parent == root and source.resolve() == source and source.is_file():
+            with source.open("rb") as file:
+                raw = file.read(65537)
+            if len(raw) <= 65536:
+                config = json.loads(raw)
+    except (OSError, ValueError, RuntimeError):
+        pass
+    if not isinstance(config, dict) or not (
+        config.get("client") == binding.client_id
+        and config.get("issuer") == binding.issuer
+        and config.get("origin") == binding.redirect_uri.removesuffix("/callback/")
+        and all(isinstance(config.get(key), str) and config[key].strip()
+                for key in ("secret", "audience", "editors", "service"))
+    ):
+        raise ValueError(f"Checkpoint client file for {binding.component} does not match the binding")
 
 
 def build_project_spec(

@@ -352,6 +352,27 @@ def test_checkpoint_binding_checks_file_callback_and_metadata(tmp_path, monkeypa
     result = catalog.deploy_project("dev", "checkpoint", engine)
     assert result.status == "failed" and "does not match the binding" in result.log
     assert len(calls) == 1 and "config" in calls[0]
+    secret.write_text(json.dumps(settings))
+    replacement = root / "client-v2.json"
+    with pytest.raises(ValueError, match="does not match the binding"):
+        catalog.change_checkpoint_client("dev", "checkpoint", binding.name, client_id="new-client", reference=replacement.name)
+    replacement.write_text(json.dumps({**settings, "client": "new-client", "secret": "second-marker"}))
+    args = ("dev", "checkpoint", binding.name)
+    plan = catalog.change_checkpoint_client(*args, client_id="new-client", reference=replacement.name)
+    assert catalog.checkpoint_client_history(*args) == []
+    with pytest.raises(CatalogError, match="changed after preview"):
+        catalog.change_checkpoint_client(*args, client_id="new-client", reference=replacement.name,
+                                         expected_version="stale", actor="operator")
+    catalog.change_checkpoint_client(*args, client_id="new-client", reference=replacement.name,
+                                     expected_version=plan["version"], actor="operator")
+    event, = catalog.checkpoint_client_history(*args)
+    assert event["actor"] == "operator" and event["action"] == "rotate"
+    assert "second-marker" not in repr(event)
+    assert catalog.project_spec("dev", "checkpoint").checkpoint_bindings[0].client_id == "new-client"
+    rollback = catalog.change_checkpoint_client(*args, rollback=event["id"])
+    catalog.change_checkpoint_client(*args, rollback=event["id"], expected_version=rollback["version"], actor="operator")
+    assert catalog.project_spec("dev", "checkpoint").checkpoint_bindings[0].source == secret
+    assert catalog.checkpoint_client_history(*args)[0]["action"] == "rollback"
     state.update_project_resource_binding("dev", "checkpoint", binding.name,
                                           config={**binding_config, "redirect_uri": public + "/wrong/"})
     with pytest.raises(ValueError, match="does not match endpoint"):

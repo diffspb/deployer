@@ -1353,6 +1353,39 @@ class StateStore:
             )
         return self.require_project_resource_binding(environment, project, name)
 
+    def replace_checkpoint_client(self, binding: ProjectResourceBindingRecord, config: dict, mount: dict,
+                                  actor: str, action: str) -> None:
+        before = {"client_id": binding.config["client_id"], "reference": Path(binding.mounts[0]["source"]).name}
+        after = {"client_id": config["client_id"], "reference": Path(mount["source"]).name}
+        now = _now()
+        with self._connect() as conn:
+            changed = conn.execute(
+                """UPDATE project_resource_bindings SET config_json = ?, mounts_json = ?, updated_at = ?
+                   WHERE id = ? AND updated_at = ?""",
+                (json.dumps(config, sort_keys=True), json.dumps([mount], sort_keys=True), now,
+                 binding.id, binding.updated_at),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("Binding changed after preview; generate a new plan")
+            conn.execute(
+                """INSERT INTO checkpoint_client_changes(binding_id, action, actor, changed_at, before_json, after_json)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (binding.id, action, actor, now, json.dumps(before), json.dumps(after)),
+            )
+
+    def checkpoint_client_history(self, binding_id: int) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT id, action, actor, changed_at, before_json, after_json
+                   FROM checkpoint_client_changes WHERE binding_id = ? ORDER BY id DESC""",
+                (binding_id,),
+            ).fetchall()
+        return [
+            {"id": row[0], "action": row[1], "actor": row[2], "changed_at": row[3],
+             "before": json.loads(row[4]), "after": json.loads(row[5])}
+            for row in rows
+        ]
+
     def list_environments(self, service_name: str) -> list[EnvironmentRecord]:
         with self._connect() as conn:
             rows = conn.execute(
@@ -1891,6 +1924,19 @@ class StateStore:
                     FOREIGN KEY(project_id, component) REFERENCES project_components(project_id, name) ON DELETE CASCADE
                 )
                 """
+            )
+
+
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS checkpoint_client_changes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    binding_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    changed_at TEXT NOT NULL,
+                    before_json TEXT NOT NULL,
+                    after_json TEXT NOT NULL
+                )"""
             )
 
 

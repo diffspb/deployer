@@ -16,6 +16,7 @@ from deployer.project_spec import (
     ProjectSpec,
     project_compose_command,
     project_file_secret_root,
+    validate_checkpoint_file,
     validate_project_routes,
     write_project_override,
 )
@@ -197,20 +198,7 @@ class DeploymentEngine:
         services = self._compose_services(spec, override_path, env_file)
         self._validate_file_bindings(spec, services, files)
         for binding in spec.checkpoint_bindings:
-            try:
-                with binding.source.open("rb") as file:
-                    raw = file.read(65537)
-                config = json.loads(raw) if len(raw) <= 65536 else None
-            except (OSError, ValueError):
-                config = None
-            if not isinstance(config, dict) or not (
-                config.get("client") == binding.client_id
-                and config.get("issuer") == binding.issuer
-                and config.get("origin") == binding.redirect_uri.removesuffix("/callback/")
-                and all(isinstance(config.get(key), str) and config[key].strip()
-                        for key in ("secret", "audience", "editors", "service"))
-            ):
-                raise RuntimeError(f"Checkpoint client file for {binding.component} does not match the binding")
+            validate_checkpoint_file(binding, project_file_secret_root(spec.environment, spec.name))
             service = next(item.service for item in spec.components if item.name == binding.component)
             if (services[service].get("environment") or {}).get("PROBE_CONFIG") != binding.target:
                 raise RuntimeError(f"Checkpoint file for {binding.component} is not selected in merged Compose")
