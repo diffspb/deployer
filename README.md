@@ -171,6 +171,25 @@ Compose environment for unassigned managed key names. An arbitrary Compose
 repository can still use other names, files and mounts. The allowlist is not a
 security sandbox or a replacement for reviewing the source Compose.
 
+### File Secret References
+
+Create an environment resource of type `file-secret` with config
+`{"reference":"probe-client.json"}`. Bind it to one component with config
+`{"target":"/run/secrets/client.json"}`. Leave outputs and mounts empty.
+Provision the file separately at
+`/etc/deployer/file-secrets/<environment>/<project>/probe-client.json`.
+The deployment host and the Deployer runtime must see the same absolute path.
+On a containerized Deployer, mount `/etc/deployer/file-secrets` read-only there.
+Grant the consuming container user read access to the individual file.
+
+The generated bind is read-only and refuses to create a missing source. The
+plan exposes the reference and destination. Treat repository Compose files as
+trusted deployment inputs. The checks do not isolate arbitrary container code.
+
+During deploy, Deployer rejects equivalent simple `Host` and optional
+`PathPrefix` rules in the source Compose and catalog. It also rejects reuse
+of a generated router name. A host-wide route and a narrower path can coexist.
+
 ## Agent Deployments
 
 Each agent token allows deploying the configured ref of one existing project in

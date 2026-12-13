@@ -12,7 +12,7 @@ from types import EllipsisType
 from deployer.engine import CommandResult, DeployResult, DeploymentEngine
 from deployer.errors import CommandError, DeployerError
 from deployer.manifest import load_manifest
-from deployer.project_spec import build_project_spec
+from deployer.project_spec import build_project_spec, project_file_secret_root
 from deployer.runner import CommandRunner
 from deployer.state import (
     DeploymentRecord,
@@ -524,6 +524,8 @@ class ServiceCatalog:
         _validate_component_name(name)
         if not type.strip():
             raise CatalogError("Resource type must be non-empty")
+        if type == "file-secret":
+            _file_secret_mount(environment, "validation", config or {}, {"target": "/run/secrets/file"})
         try:
             return self.state.add_environment_resource(environment, name, type, config=config)
         except KeyError as exc:
@@ -554,6 +556,12 @@ class ServiceCatalog:
             raise CatalogError(f"Unknown environment resource: {environment}/{resource_name}") from exc
         if resource.type == "postgres":
             resolved_outputs.update(_postgres_binding_outputs(resource.config, config or {}, resolved_outputs))
+        if resource.type == "file-secret":
+            if not component or outputs or mounts:
+                raise CatalogError("File secrets require one component and do not accept explicit outputs or mounts")
+            mounts = (_file_secret_mount(environment, project, resource.config, config or {}),)
+        elif any(mount.get("type") == "secret-file" for mount in mounts):
+            raise CatalogError("Secret-file mounts require a file-secret resource")
         for key, value in resolved_outputs.items():
             _validate_env_key(key)
             if "\n" in value:
@@ -593,6 +601,13 @@ class ServiceCatalog:
             return self._plan_postgres_binding(environment, project, binding, resource)
         if resource.type in {"docker-volumes", "docker-volume", "volume"}:
             return self._plan_volume_binding(environment, project, binding, resource)
+        if resource.type == "file-secret":
+            mount = binding.mounts[0]
+            return ResourceProvisionPlan(
+                environment, project, binding.name, resource.name, resource.type,
+                {"component": binding.component, "target": mount["target"], "reference": Path(mount["source"]).name,
+                 "read_only": True}, {}, ("Use the operator-provisioned file; mount it read-only on the selected component",), (),
+            )
         raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")
 
     def _plan_postgres_binding(
@@ -770,6 +785,9 @@ class ServiceCatalog:
             return self._apply_postgres_binding(environment, project, binding, resource, dry_run)
         if resource.type in {"docker-volumes", "docker-volume", "volume"}:
             return self._apply_volume_binding(environment, project, binding, resource, dry_run)
+        if resource.type == "file-secret":
+            plan = self.plan_project_resource_binding(environment, project, name)
+            return plan, "File reference saved; deploy applies this mount"
         raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")
 
     def set_project_env(self, environment: str, project: str, key: str, value: str) -> EnvironmentProjectRecord:
@@ -1620,6 +1638,21 @@ def _validate_mount(mount: dict) -> None:
         raise CatalogError("Resource binding mounts must define source and target")
     if not target.startswith("/"):
         raise CatalogError("Resource binding mount target must be an absolute path")
+
+
+def _file_secret_mount(environment: str, project: str, resource_config: dict, config: dict) -> dict:
+    reference = resource_config.get("reference")
+    target = config.get("target")
+    if set(resource_config) != {"reference"} or not isinstance(reference, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", reference):
+        raise CatalogError("File secret resource requires a single filename in reference")
+    if set(config) != {"target"} or not isinstance(target, str) or not re.fullmatch(r"(?:/[a-zA-Z0-9][a-zA-Z0-9._-]*)+", target):
+        raise CatalogError("File secret binding requires an absolute target file path")
+    return {
+        "type": "secret-file",
+        "source": str(project_file_secret_root(environment, project) / reference),
+        "target": target,
+        "read_only": True,
+    }
 
 
 def _merge_logs(*parts: str) -> str:

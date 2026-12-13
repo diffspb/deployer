@@ -367,8 +367,9 @@ Source: [Checkpoint specification, revision 1](https://atlas.dev.busypage.ru/che
 - [ ] Complete DP-06/07: configurable deadline/status/body, explicit source/applied/verified revisions, and diagnostics with those revisions.
 - [x] DP-01/04: keep legacy inheritance on migration, default new components to explicit inputs, show key differences, and allow rollback.
 - [x] DP-02 baseline: reject unassigned managed key names on scoped components in merged Compose before applying.
-- [ ] DP-02/03/05: validate merged Compose before applying, handle secret file references and redact values, reject duplicate route ownership.
-- [ ] Run AT-01 through AT-05 and AT-09 on a copy of Checkpoint dev. Preserve the existing registration and volumes.
+- [x] DP-03/05 baseline: component-scoped read-only file references and duplicate simple Host/PathPrefix checks within a project.
+- [ ] Complete DP-02/03/05: redaction of legacy previews, plan sources for all inputs, and route ownership across projects.
+- [ ] Run AT-01 through AT-05 and AT-09 on a copy of Checkpoint dev using [the acceptance procedure](checkpoint-acceptance.md). Preserve the copy's registration and volumes between attempts.
 - [ ] DP-08 through DP-11: design and implement the existing-client OIDC binding, in-container metadata check, and explicit rotation/rollback.
 
 ## Architecture Review Checklist

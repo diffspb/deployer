@@ -1368,6 +1368,11 @@ def _project_preview_payload(catalog: ServiceCatalog, environment: str, project:
                     set(env_vars) - set(component.shared_env_keys) - set(component.env_vars)
                 ),
                 "override_keys": sorted(component.env_vars),
+                "file_mounts": [
+                    {"reference": Path(mount["source"]).name, "target": mount["target"], "read_only": True}
+                    for binding in config.resource_bindings if binding.component == component.name
+                    for mount in binding.mounts if mount.get("type") == "secret-file"
+                ],
             }
             for component in config.components
         ],

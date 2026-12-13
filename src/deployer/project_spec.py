@@ -75,6 +75,10 @@ class MountSpec:
     external: bool = False
 
 
+def project_file_secret_root(environment: str, project: str) -> Path:
+    return Path("/etc/deployer/file-secrets") / environment / project
+
+
 def build_project_spec(
     project: EnvironmentProjectRecord,
     profile: EnvironmentProfileRecord,
@@ -179,7 +183,7 @@ def write_project_override(
 
 def project_compose_command(
     spec: ProjectSpec,
-    override_path: Path,
+    override_path: Path | None,
     action: str = "up",
     tail: int = 200,
     env_file: str | None = None,
@@ -190,9 +194,12 @@ def project_compose_command(
         command.extend(["--env-file", effective_env_file])
     for file in spec.compose_files:
         command.extend(["-f", file])
-    command.extend(["-f", str(override_path)])
+    if override_path is not None:
+        command.extend(["-f", str(override_path)])
     if action == "config":
         command.extend(["config", "--format", "json"])
+        if override_path is None:
+            command.append("--no-consistency")
     elif action == "up":
         command.extend(["up", "-d", "--build", "--force-recreate"])
     elif action == "stop":
@@ -275,7 +282,12 @@ def _base_service_config(component: ComponentSpec, spec: ProjectSpec, platform: 
     if component.command:
         service_config["command"] = component.command
     if component.mounts:
-        service_config["volumes"] = [_mount_value(mount) for mount in component.mounts]
+        service_config["volumes"] = [
+            {"type": "bind", "source": mount.source, "target": mount.target,
+             "read_only": True, "bind": {"create_host_path": False}}
+            if mount.type == "secret-file" else _mount_value(mount)
+            for mount in component.mounts
+        ]
     return service_config
 
 
@@ -328,6 +340,44 @@ def _rule(spec: ProjectSpec, endpoint: EndpointSpec, platform: Platform) -> str:
     if endpoint.path_prefix:
         parts.append(f"PathPrefix(`{endpoint.path_prefix}`)")
     return " && ".join(parts)
+
+
+_ROUTE_PART = re.compile(r'(Host|PathPrefix)\s*\(\s*(?:`([^`]+)`|"([^"]+)")\s*\)')
+
+
+def _route_key(rule: str) -> tuple[str, str] | None:
+    parts = {}
+    for part in rule.split("&&"):
+        match = _ROUTE_PART.fullmatch(part.strip())
+        if not match or match[1] in parts:
+            return None
+        parts[match[1]] = match[2] or match[3]
+    if "Host" not in parts:
+        return None
+    return parts["Host"].rstrip(".").lower(), parts.get("PathPrefix", "/")
+
+
+def validate_project_routes(spec: ProjectSpec, source_services: dict) -> None:
+    expected = {}
+    for endpoint in spec.endpoints:
+        router = _sanitize(f"{spec.environment}-{spec.name}-{endpoint.name}")
+        rule = _route_key(_rule(spec, endpoint, DEFAULT_PLATFORM))
+        if rule is None:
+            raise ValueError(f"Invalid managed route: {endpoint.name}")
+        if rule in expected:
+            raise ValueError(f"Catalog endpoints {expected[rule]} and {endpoint.name} own the same route")
+        expected[rule] = endpoint.name
+    managed_names = {_sanitize(f"{spec.environment}-{spec.name}-{e.name}") for e in spec.endpoints}
+    for service, config in source_services.items():
+        labels = config.get("labels") or {}
+        for label, value in labels.items():
+            match = re.fullmatch(r"traefik\.http\.routers\.([^.]+)\.(.+)", label)
+            if not match:
+                continue
+            router, field = match.groups()
+            rule = _route_key(value) if field == "rule" else None
+            if router.lower() in managed_names or rule in expected:
+                raise ValueError(f"Compose service {service} declares router {router} which conflicts with a catalog endpoint")
 
 
 def _sanitize(value: str) -> str:

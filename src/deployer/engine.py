@@ -9,7 +9,14 @@ from deployer.errors import CommandError
 from deployer.health import check_health, check_project_health, project_health_targets
 from deployer.manifest import Manifest, load_manifest
 from deployer.override import write_override
-from deployer.project_spec import ProjectSpec, project_compose_command, write_project_override
+from deployer.project_spec import (
+    MountSpec,
+    ProjectSpec,
+    project_compose_command,
+    project_file_secret_root,
+    validate_project_routes,
+    write_project_override,
+)
 from deployer.runner import CommandRunner
 from deployer.state import StateStore
 
@@ -145,7 +152,7 @@ class DeploymentEngine:
                 if dry_run:
                     log_parts.append("Dry run: docker compose was not executed")
                 else:
-                    self._validate_project_env(spec, override_path, env_file or spec.env_file)
+                    self._validate_project_config(spec, override_path, env_file or spec.env_file)
                     result = self.runner.run(command, cwd=spec.source_dir, env=COMPOSE_BUILD_ENV)
                     log_parts.append(result.output)
                     log_parts.append("Compose applied; checking HTTPS readiness")
@@ -165,17 +172,26 @@ class DeploymentEngine:
                 self.state.finish_deployment(deployment_id, "failed", log)
                 return DeployResult(deployment_id, spec.name, spec.environment, "failed", log, override_path)
 
-    def _validate_project_env(self, spec: ProjectSpec, override_path: Path, env_file: str | None) -> None:
-        scoped = [component for component in spec.components if component.shared_env_keys is not None]
-        if not scoped:
-            return
+    def _compose_services(self, spec: ProjectSpec, override_path: Path | None, env_file: str | None) -> dict:
         command = project_compose_command(spec, override_path, action="config", env_file=env_file)
         try:
-            merged = self.runner.run(command, cwd=spec.source_dir, env=COMPOSE_BUILD_ENV)
-            services = json.loads(merged.output)["services"]
+            result = self.runner.run(command, cwd=spec.source_dir, env=COMPOSE_BUILD_ENV)
+            return json.loads(result.output)["services"]
         except (CommandError, ValueError, KeyError):
             # Compose can include resolved values in config output and errors.
-            raise RuntimeError("Unable to validate merged Compose environment; check required variables and Compose files") from None
+            raise RuntimeError("Unable to validate Compose configuration; check required variables and Compose files") from None
+
+    def _validate_project_config(self, spec: ProjectSpec, override_path: Path, env_file: str | None) -> None:
+        if spec.endpoints:
+            source = self._compose_services(spec, None, env_file) if spec.compose_files else {}
+            validate_project_routes(spec, source)
+        scoped = [component for component in spec.components if component.shared_env_keys is not None]
+        files = [(component.service, mount) for component in spec.components for mount in component.mounts
+                 if mount.type == "secret-file"]
+        if not scoped and not files and not spec.endpoints:
+            return
+        services = self._compose_services(spec, override_path, env_file)
+        self._validate_file_bindings(spec, services, files)
         for component in scoped:
             if component.service not in services:
                 raise RuntimeError(f"Component {component.name} is missing from merged Compose")
@@ -190,6 +206,35 @@ class DeploymentEngine:
                 raise RuntimeError(
                     f"Component {component.name} receives unassigned managed keys: {', '.join(sorted(unexpected))}"
                 )
+
+    def _validate_file_bindings(self, spec: ProjectSpec, services: dict, files: list[tuple[str, MountSpec]]) -> None:
+        root = project_file_secret_root(spec.environment, spec.name)
+        protected = root.parents[1]
+        allowed: dict[tuple[str, str], Path] = {}
+        for service, mount in files:
+            source = Path(mount.source)
+            if source.parent != root or source.resolve() != source or not source.is_file():
+                raise RuntimeError(f"Component {service}: file secret is missing or unsafe at target {mount.target}")
+            if (service, mount.target) in allowed:
+                raise RuntimeError(f"Component {service}: multiple file secrets target {mount.target}")
+            if source in allowed.values():
+                raise RuntimeError("A file secret must be assigned to exactly one mount")
+            allowed[service, mount.target] = source
+
+        seen = set()
+        for service, config in services.items():
+            for mount in config.get("volumes") or ():
+                if mount.get("type") != "bind":
+                    continue
+                source = Path(mount["source"]).resolve()
+                target = mount["target"]
+                assigned = allowed.get((service, target))
+                if source == assigned and mount.get("read_only") is True:
+                    seen.add((service, target))
+                elif source == protected or source.is_relative_to(protected) or source in protected.parents:
+                    raise RuntimeError(f"Compose service {service} has an unassigned file secret mount at {target}")
+        if seen != set(allowed):
+            raise RuntimeError("A file secret binding is missing or writable in merged Compose")
 
     def stop_project(
         self,

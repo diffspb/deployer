@@ -304,6 +304,66 @@ def test_project_shared_env_scopes_preserve_legacy_and_block_unassigned_compose_
     assert services["probe"]["environment"] == {"APP_ORIGIN": "${APP_ORIGIN?Missing shared key APP_ORIGIN}"}
 
 
+def test_project_preflight_routes_and_file_secret(tmp_path, monkeypatch):
+    import json
+    import pytest
+
+    root = tmp_path / "secrets" / "dev" / "checkpoint"
+    root.mkdir(parents=True)
+    secret = root / "probe-client.json"
+    secret.write_text("test-secret-marker")
+    monkeypatch.setattr("deployer.catalog.project_file_secret_root", lambda *_: root)
+    monkeypatch.setattr("deployer.engine.project_file_secret_root", lambda *_: root)
+    state = StateStore(tmp_path / "state.db")
+    catalog = ServiceCatalog(state, runtime_dir=tmp_path / "runtime")
+    catalog.add_project_local("dev", "checkpoint", tmp_path)
+    catalog.add_component("dev", "checkpoint", "app", mode="compose", compose_service="app")
+    catalog.add_component("dev", "checkpoint", "probe", mode="compose", compose_service="probe")
+    catalog.add_endpoint("dev", "checkpoint", "probe-web", "probe", 8000, subdomain="checkpoint-test")
+    catalog.add_environment_resource("dev", "probe-client", "file-secret", {"reference": secret.name})
+    config = {"target": "/run/secrets/client.json"}
+    with pytest.raises(CatalogError, match="require one component"):
+        catalog.bind_project_resource("dev", "checkpoint", "invalid", "probe-client", config=config)
+    binding = catalog.bind_project_resource("dev", "checkpoint", "probe-client", "probe-client", "probe", config)
+    assert binding.mounts[0]["read_only"]
+    plan = catalog.plan_project_resource_binding("dev", "checkpoint", "probe-client")
+    assert plan.config == {"component": "probe", "target": config["target"], "reference": secret.name, "read_only": True}
+
+    calls = []
+
+    class Runner:
+        def run(self, args, cwd, env=None):
+            calls.append(args)
+            if "config" not in args:
+                return CommandResult(tuple(args), 0, "compose applied")
+            if args.count("-f") == 1:
+                rule = 'PathPrefix("/health") && Host("CHECKPOINT-TEST.dev.busypage.ru")'
+                if self.conflict:
+                    rule = 'Host("CHECKPOINT-TEST.dev.busypage.ru")'
+                services = {"probe": {"labels": {"traefik.http.routers.manual.rule": rule}}}
+            else:
+                mount = {"type": "bind", "source": str(secret), "target": config["target"], "read_only": True}
+                services = {"app": {"volumes": [mount]} if self.leak else {}, "probe": {"volumes": [mount]}}
+            return CommandResult(tuple(args), 0, json.dumps({"services": services}))
+
+    runner = Runner()
+    runner.conflict = True
+    runner.leak = False
+    engine = DeploymentEngine(state, runner=runner)
+    failed = catalog.deploy_project("dev", "checkpoint", engine)
+    assert failed.status == "failed" and "conflicts with a catalog endpoint" in failed.log
+    assert len(calls) == 1
+    runner.conflict = False
+    runner.leak = True
+    failed = catalog.deploy_project("dev", "checkpoint", engine)
+    assert failed.status == "failed" and "unassigned file secret" in failed.log
+    assert not any("up" in args for args in calls)
+    runner.leak = False
+    result = catalog.deploy_project("dev", "checkpoint", engine)
+    assert result.status == "success"
+    assert "test-secret-marker" not in result.log + result.override_path.read_text() + repr(plan)
+
+
 def test_catalog_resource_binding_generates_env_and_volume_mount(tmp_path: Path):
     source = tmp_path / "source"
     source.mkdir()
