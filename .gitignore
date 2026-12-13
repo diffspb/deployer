@@ -7,5 +7,6 @@ htmlcov/
 __pycache__/
 *.pyc
 .deployer/
+/.atlas/token
 state.db
 *:Zone.Identifier

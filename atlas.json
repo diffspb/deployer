@@ -1,0 +1,8 @@
+{
+  "base_url": "https://atlas.dev.busypage.ru",
+  "token_file": ".atlas/token",
+  "workspace": {
+    "space_id": "b6f3ff7d-28d6-4bbf-a54e-3bff9e71a208",
+    "root_page_id": null
+  }
+}
