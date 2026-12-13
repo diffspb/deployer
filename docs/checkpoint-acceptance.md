@@ -1,41 +1,26 @@
-# Checkpoint acceptance
+# Приёмка интеграции с Checkpoint
 
-Source: [Checkpoint specification, revision 1](https://atlas.dev.busypage.ru/checkpoint/141/?revision=363e40aa-8db5-407c-a5b8-bf29d84e0132).
+Основание — [ТЗ Checkpoint, редакция 1](https://atlas.dev.busypage.ru/checkpoint/141/?revision=363e40aa-8db5-407c-a5b8-bf29d84e0132).
 
-## Prepare an independent copy
+## Подготовка отдельного стенда
 
-1. Use a separate catalog project and a matching Compose project name. Choose
-   distinct HTTPS hosts for the issuer and probe. Replace the original hosts in
-   `CP_ORIGIN`, `CP_PROBE_ORIGIN`, health probes, and the OIDC callback. Verify
-   DNS, TLS, and the exact callback path including its trailing slash.
-2. Allocate isolated `pgdata`, `state`, `ipc`, and `probe-config` volumes.
-   Create a test registration for the copy, then keep it throughout the trial.
-   Keep the existing writer of `probe-config` and the read-only mount on probe.
-3. Keep the private DB network and disconnected worker from source Compose.
-   Register `app` and `probe` as components. Scope `app` to the required
-   values and leave the shared env list empty on `probe`. Remove the source
-   probe router and its matching Traefik service labels in the same change.
-   Add the probe endpoint in the catalog with port 8000, auth `none`,
-   `secure-headers@file`, and health path `/health`.
+1. Создайте отдельный проект в каталоге Deployer и используйте соответствующее имя проекта Docker Compose. Назначьте отдельные HTTPS-адреса издателю и приложению `probe`. Замените исходные адреса в `CP_ORIGIN`, `CP_PROBE_ORIGIN`, проверках готовности и адресе возврата OIDC. Проверьте DNS, TLS и точный путь возврата, включая завершающий слеш.
+2. Выделите отдельные тома `pgdata`, `state`, `ipc` и `probe-config`. Создайте тестовую регистрацию клиента для копии и сохраняйте её между прогонами. Записью в `probe-config` по-прежнему управляет исходный компонент. Для `probe` подключите том только на чтение.
+3. Сохраните закрытую сеть БД и воркер без сетевого доступа. Зарегистрируйте `app` и `probe` как компоненты. Назначьте `app` необходимые переменные, а для `probe` оставьте список общих ключей пустым. Одним изменением удалите из Compose ручной маршрутизатор `probe` и метки его сервиса Traefik и добавьте маршрут в каталог Deployer. Укажите порт `8000`, режим `auth: none`, middleware `secure-headers@file` и путь проверки `/health`.
 
-## Record Part A
+## Проверки поставки А
 
-| Test | Procedure | Evidence |
+| Проверка | Действие | Ожидаемый результат |
 |---|---|---|
-| AT-01 | Inspect both services and their networks after adding a new unassigned marker. | Record key names, network names and mount destinations. The marker and DB password must be absent from probe. Probe must not mount state or join the private DB network. |
-| AT-02 | Try a missing required value, ambiguous key and unassigned managed key. | Failed preflight, unchanged running container IDs, and no marker value in output. Validate file references with a synthetic file. |
-| AT-03 | Start with legacy inheritance, switch to selected keys and revert. | Compare the name-only env plan and record successful rollback. |
-| AT-04 | First keep the manual probe router, then remove it and repeat. | Initial deployment rejected before recreation. Both intended hosts and the existing narrow health route work after removing the duplicate. |
-| AT-05 | On the copy, delay probe health, then simulate a redirect, certificate failure and persistent unavailability. | A short delay recovers. Sustained errors fail the deploy and preserve the previous successful deployment ID. The separate readiness check leaves container IDs unchanged. |
-| AT-09 | Use test accounts to complete login, try an action before and after role assignment, then remove the final grant and initiate a fresh login. | Record status codes, test identities using aliases, and verification of denial after revocation. Keep credentials and session material out of the report. |
+| AT-01 | Добавить новую переменную-маркер без назначения. Проверить среду, сети и точки монтирования обоих компонентов. | У `probe` отсутствуют маркер, пароль БД, том `state` и доступ к закрытой сети БД. Записать только имена ключей, сетей и пути монтирования. |
+| AT-02 | По очереди пропустить обязательное значение, задать ключ с двумя источниками и передать управляемый ключ без назначения. Проверить файловую привязку на синтетическом файле. | Предпроверка отклоняет ошибочную конфигурацию. Идентификаторы работающих контейнеров не меняются, значение маркера не попадает в вывод. |
+| AT-03 | Начать с прежнего общего наследования, переключиться на выбранные ключи и вернуть настройки. | План показывает разницу по именам ключей. Возврат к прежней конфигурации проходит успешно. |
+| AT-04 | Сначала оставить ручной маршрутизатор `probe`, затем удалить его и повторить деплой. | Первый деплой отклоняется до пересоздания контейнеров. После удаления дубля работают оба HTTPS-адреса и существующий отдельный маршрут проверки готовности. |
+| AT-05 | На копии задержать готовность `probe`, затем поочерёдно имитировать перенаправление, ошибку сертификата и длительную недоступность. | Короткая задержка укладывается в ожидание. Устойчивый сбой завершает деплой ошибкой и сохраняет ID предыдущей успешной поставки. Повторная проверка не меняет идентификаторы контейнеров. |
+| AT-09 | Войти с тестовой учётной записью, выполнить действие до и после назначения роли, снять последнее основание допуска и повторить вход. | В протоколе есть коды ответов, псевдонимы тестовых пользователей и подтверждение отказа после снятия допуска. Учётные данные и материалы сессии в протокол не включаются. |
 
-Record the source and Deployer commits, environment, date, job IDs and any
-deviations. Preserve the copy's registration and volumes between attempts.
-Do not run fault injection against the working Checkpoint deployment.
+Запишите коммиты Checkpoint и Deployer, окружение, дату, идентификаторы задач и отклонения. Сохраняйте регистрацию клиента и тома копии между прогонами. Отказные проверки проводите на копии стенда.
 
-## Current evidence
+## Что подтверждено
 
-Automated tests cover preflight route collisions and read-only file references.
-A local Docker Compose config smoke test confirms that the collision fails
-and that the generated file binding passes. The live independent copy and
-browser-based acceptance remain to be run.
+Автоматические тесты покрывают конфликт маршрутов и файловые привязки только на чтение. Локальная проверка через `docker compose config` подтвердила, что предпроверка отклоняет дубликат маршрута и принимает корректную файловую привязку. Развёртывание отдельного стенда и приёмку входа через браузер ещё предстоит выполнить.
