@@ -155,6 +155,22 @@ Use **Check readiness** on the project page or run
 `deployer check-readiness dev checkpoint` to repeat these checks without
 recreating containers. A dry run does not update the project's deployed version.
 
+## Component Environment
+
+The project env file remains available for Compose interpolation. New catalog
+components receive no shared keys by default. In **Components → Edit**, select
+the keys needed by that component. Existing components keep legacy inheritance
+after migration. Use **Preview** to compare key names and switch explicitly.
+
+`deployer components env-scope dev checkpoint probe --inherit-env CP_ORIGIN`
+replaces the allowlist. Omit the option for an empty list. Use
+`--inherit-all-env` to restore legacy behavior.
+
+Before deploying an explicitly scoped component, Deployer checks the merged
+Compose environment for unassigned managed key names. An arbitrary Compose
+repository can still use other names, files and mounts. The allowlist is not a
+security sandbox or a replacement for reviewing the source Compose.
+
 ## Agent Deployments
 
 Each agent token allows deploying the configured ref of one existing project in

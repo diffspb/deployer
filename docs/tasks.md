@@ -365,7 +365,8 @@ Source: [Checkpoint specification, revision 1](https://atlas.dev.busypage.ru/che
 - [x] DP-06 baseline: require HTTP 200 with TLS validation and no redirects for every configured health path.
 - [x] DP-07 baseline: record per-route results, preserve the last successful deployment ID, and recheck without recreation.
 - [ ] Complete DP-06/07: configurable deadline/status/body, explicit source/applied/verified revisions, and diagnostics with those revisions.
-- [ ] DP-01/04: add opt-in migration from legacy environment inheritance to explicit component inputs.
+- [x] DP-01/04: keep legacy inheritance on migration, default new components to explicit inputs, show key differences, and allow rollback.
+- [x] DP-02 baseline: reject unassigned managed key names on scoped components in merged Compose before applying.
 - [ ] DP-02/03/05: validate merged Compose before applying, handle secret file references and redact values, reject duplicate route ownership.
 - [ ] Run AT-01 through AT-05 and AT-09 on a copy of Checkpoint dev. Preserve the existing registration and volumes.
 - [ ] DP-08 through DP-11: design and implement the existing-client OIDC binding, in-container metadata check, and explicit rotation/rollback.

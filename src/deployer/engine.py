@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,6 +145,7 @@ class DeploymentEngine:
                 if dry_run:
                     log_parts.append("Dry run: docker compose was not executed")
                 else:
+                    self._validate_project_env(spec, override_path, env_file or spec.env_file)
                     result = self.runner.run(command, cwd=spec.source_dir, env=COMPOSE_BUILD_ENV)
                     log_parts.append(result.output)
                     log_parts.append("Compose applied; checking HTTPS readiness")
@@ -162,6 +164,32 @@ class DeploymentEngine:
                 log = "\n".join(part for part in log_parts if part)
                 self.state.finish_deployment(deployment_id, "failed", log)
                 return DeployResult(deployment_id, spec.name, spec.environment, "failed", log, override_path)
+
+    def _validate_project_env(self, spec: ProjectSpec, override_path: Path, env_file: str | None) -> None:
+        scoped = [component for component in spec.components if component.shared_env_keys is not None]
+        if not scoped:
+            return
+        command = project_compose_command(spec, override_path, action="config", env_file=env_file)
+        try:
+            merged = self.runner.run(command, cwd=spec.source_dir, env=COMPOSE_BUILD_ENV)
+            services = json.loads(merged.output)["services"]
+        except (CommandError, ValueError, KeyError):
+            # Compose can include resolved values in config output and errors.
+            raise RuntimeError("Unable to validate merged Compose environment; check required variables and Compose files") from None
+        for component in scoped:
+            if component.service not in services:
+                raise RuntimeError(f"Component {component.name} is missing from merged Compose")
+            environment = services[component.service].get("environment") or {}
+            selected = set(component.shared_env_keys or ())
+            missing = {key for key in selected if environment.get(key) is None}
+            if missing:
+                raise RuntimeError(f"Component {component.name} is missing selected keys: {', '.join(sorted(missing))}")
+            allowed = selected | set(component.env_vars)
+            unexpected = (set(environment) & spec.managed_env_keys) - allowed
+            if unexpected:
+                raise RuntimeError(
+                    f"Component {component.name} receives unassigned managed keys: {', '.join(sorted(unexpected))}"
+                )
 
     def stop_project(
         self,

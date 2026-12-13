@@ -162,6 +162,12 @@ snapshot, and returns both the command result and the normalized `runtime_status
 queues an HTTPS readiness job. Poll `GET /api/jobs/{job_id}` for per-endpoint
 results. The check does not recreate containers or change deployment history.
 
+Component create/update accepts `shared_env_keys`. An empty list passes no
+shared keys, a nonempty list passes the selected keys, and `null` enables
+legacy inheritance. Omission defaults to an empty list on create and preserves
+the setting on update. Project preview exposes `component_env_plan` with key
+names only. Other existing preview fields retain their legacy behavior.
+
 Environment resources are reusable managed infrastructure objects owned by one environment. Project resource
 bindings connect a project, and optionally a component, to one resource. Bindings can produce runtime env vars and
 volume mounts. Legacy project `dependencies` are still supported for compatibility, but new resource work should use

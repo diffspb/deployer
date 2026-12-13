@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from types import EllipsisType
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ class ProjectComponentRecord:
     env_vars: dict[str, str]
     created_at: str
     updated_at: str
+    shared_env_keys: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -841,6 +843,7 @@ class StateStore:
         command: str | None = None,
         port: int | None = None,
         env_vars: dict[str, str] | None = None,
+        shared_env_keys: tuple[str, ...] | None = (),
     ) -> ProjectComponentRecord:
         project_record = self.require_project(environment, project)
         now = _now()
@@ -849,9 +852,9 @@ class StateStore:
                 """
                 INSERT INTO project_components(
                     project_id, name, mode, compose_service, build_context, dockerfile,
-                    image, command, port, env_vars_json, created_at, updated_at
+                    image, command, port, env_vars_json, created_at, updated_at, shared_env_keys_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_record.id,
@@ -866,6 +869,7 @@ class StateStore:
                     json.dumps(env_vars or {}, sort_keys=True),
                     now,
                     now,
+                    json.dumps(shared_env_keys),
                 ),
             )
         return self.require_component(environment, project, name)
@@ -876,7 +880,7 @@ class StateStore:
             rows = conn.execute(
                 """
                 SELECT id, project_id, name, mode, compose_service, build_context, dockerfile,
-                       image, command, port, env_vars_json, created_at, updated_at
+                       image, command, port, env_vars_json, created_at, updated_at, shared_env_keys_json
                 FROM project_components
                 WHERE project_id = ?
                 ORDER BY name
@@ -891,7 +895,7 @@ class StateStore:
             row = conn.execute(
                 """
                 SELECT id, project_id, name, mode, compose_service, build_context, dockerfile,
-                       image, command, port, env_vars_json, created_at, updated_at
+                       image, command, port, env_vars_json, created_at, updated_at, shared_env_keys_json
                 FROM project_components
                 WHERE project_id = ? AND name = ?
                 """,
@@ -919,6 +923,7 @@ class StateStore:
         command: str | None = None,
         port: int | None = None,
         env_vars: dict[str, str] | None = None,
+        shared_env_keys: tuple[str, ...] | None | EllipsisType = ...,
     ) -> ProjectComponentRecord:
         component = self.require_component(environment, project, name)
         with self._connect() as conn:
@@ -926,7 +931,8 @@ class StateStore:
                 """
                 UPDATE project_components
                 SET mode = ?, compose_service = ?, build_context = ?, dockerfile = ?,
-                    image = ?, command = ?, port = ?, env_vars_json = ?, updated_at = ?
+                    image = ?, command = ?, port = ?, env_vars_json = ?, updated_at = ?,
+                    shared_env_keys_json = COALESCE(?, shared_env_keys_json)
                 WHERE id = ?
                 """,
                 (
@@ -939,6 +945,7 @@ class StateStore:
                     port,
                     json.dumps(env_vars or {}, sort_keys=True),
                     _now(),
+                    None if shared_env_keys is ... else json.dumps(shared_env_keys),
                     component.id,
                 ),
             )
@@ -1810,6 +1817,7 @@ class StateStore:
                 )
                 """
             )
+            _ensure_column(conn, "project_components", "shared_env_keys_json", "TEXT")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS project_endpoints (
@@ -1975,6 +1983,7 @@ def _runtime_status_record(row) -> RuntimeStatusRecord:
 
 
 def _project_component_record(row) -> ProjectComponentRecord:
+    shared = json.loads(row[13]) if row[13] is not None else None
     return ProjectComponentRecord(
         id=row[0],
         project_id=row[1],
@@ -1989,6 +1998,7 @@ def _project_component_record(row) -> ProjectComponentRecord:
         env_vars=json.loads(row[10] or "{}"),
         created_at=row[11],
         updated_at=row[12],
+        shared_env_keys=None if shared is None else tuple(shared),
     )
 
 

@@ -223,7 +223,7 @@ services:
     assert "deployer.yml" not in result.log
     assert "Host(`tasktrack.dev.busypage.ru`)" in override
     assert "sso-errors@file,sso-auth@file" in override
-    assert f"env_file: {env_path}" in override
+    assert f"env_file: {env_path}" not in override
     assert "APP_ENV=dev\nDATABASE_URL=postgresql://example/tasktrack_dev\n" == env_path.read_text()
 
 
@@ -239,6 +239,8 @@ def test_project_readiness_failure_keeps_last_successful_deployment(tmp_path):
 
     class Runner:
         def run(self, args, cwd, env=None):
+            if "config" in args:
+                return CommandResult(tuple(args), 0, '{"services": {"app": {}, "probe": {}}}')
             return CommandResult(tuple(args), 0, "compose applied")
 
     def failed_check(targets):
@@ -257,6 +259,49 @@ def test_project_readiness_failure_keeps_last_successful_deployment(tmp_path):
     assert second.status == "failed"
     assert "probe not ready" in second.log
     assert catalog.get_project("dev", "checkpoint").last_deployment_id == first.deployment_id
+
+
+def test_project_shared_env_scopes_preserve_legacy_and_block_unassigned_compose_keys(tmp_path):
+    import sqlite3
+    import yaml
+
+    source = tmp_path / "source"
+    source.mkdir()
+    db = tmp_path / "state.db"
+    state = StateStore(db)
+    catalog = ServiceCatalog(state, runtime_dir=tmp_path / "runtime")
+    catalog.add_project_local("dev", "checkpoint", source)
+    catalog.add_component("dev", "checkpoint", "app", mode="image", image="example:test")
+    with sqlite3.connect(db) as conn:
+        conn.execute("ALTER TABLE project_components DROP COLUMN shared_env_keys_json")
+    state = StateStore(db)
+    catalog = ServiceCatalog(state, runtime_dir=tmp_path / "runtime")
+    assert state.require_component("dev", "checkpoint", "app").shared_env_keys is None
+    catalog.add_component("dev", "checkpoint", "probe", mode="image", image="example:test")
+    catalog.set_project_env("dev", "checkpoint", "DB_PASSWORD", "test-marker")
+    catalog.set_project_env("dev", "checkpoint", "APP_ORIGIN", "https://example.test")
+    catalog.update_component(
+        "dev", "checkpoint", "probe", mode="image", image="example:test", shared_env_keys=("APP_ORIGIN",)
+    )
+    calls = []
+
+    class Runner:
+        def run(self, args, cwd, env=None):
+            calls.append(args)
+            return CommandResult(
+                tuple(args), 0,
+                '{"services":{"probe":{"environment":{"APP_ORIGIN":"https://example.test","DB_PASSWORD":"test-marker"}}}}',
+            )
+
+    result = catalog.deploy_project("dev", "checkpoint", DeploymentEngine(state, runner=Runner()))
+    assert result.status == "failed"
+    assert "unassigned managed keys: DB_PASSWORD" in result.log
+    assert "test-marker" not in result.log
+    assert len(calls) == 1 and calls[0][-3:] == ["config", "--format", "json"]
+    services = yaml.safe_load(result.override_path.read_text())["services"]
+    assert "env_file" in services["app"]
+    assert "env_file" not in services["probe"]
+    assert services["probe"]["environment"] == {"APP_ORIGIN": "${APP_ORIGIN?Missing shared key APP_ORIGIN}"}
 
 
 def test_catalog_resource_binding_generates_env_and_volume_mount(tmp_path: Path):

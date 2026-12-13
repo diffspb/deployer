@@ -1070,6 +1070,10 @@
           ${modal.loading ? `<div class="loading">Rendering preview…</div>` : ""}
           ${modal.error ? `<div class="paper-card danger">${escapeHtml(modal.error)}</div>` : ""}
           ${modal.preview ? `
+            ${modal.preview.component_env_plan?.length ? `
+              <h3>Component environment plan</h3>
+              <pre class="log small">${escapeHtml(JSON.stringify(modal.preview.component_env_plan, null, 2))}</pre>
+            ` : ""}
             <div class="preview-grid">
               <div>
                 <h3>Env</h3>
@@ -1267,6 +1271,14 @@
     const project = projectDetail(modal.environment, modal.project);
     const component = (project?.components || []).find((item) => item.name === modal.name) || {};
     const editing = Boolean(component.name);
+    const sharedKeys = [...new Set([
+      ...Object.keys(project?.env || {}),
+      ...(project?.dependencies || []).flatMap((item) => Object.keys(item.outputs || {})),
+      ...(project?.resource_bindings || []).filter((item) => !item.component || item.component === modal.name)
+        .flatMap((item) => Object.keys(item.outputs || {})),
+      ...(component.shared_env_keys || []),
+    ])].sort();
+    const inheritsAll = editing && component.shared_env_keys === null;
     return `
       <div class="modal-backdrop" data-action="close-modal">
         <section class="modal" data-modal>
@@ -1307,6 +1319,11 @@
             <label>Env overrides
               <textarea name="env" rows="4" placeholder="KEY=value">${attr(formatEnvLines(component.env || {}))}</textarea>
             </label>
+            <label class="check"><input type="checkbox" name="inherit_all_env" ${inheritsAll ? "checked" : ""}> Inherit all shared environment variables (legacy)</label>
+            <fieldset>
+              <legend>Shared keys to pass when legacy inheritance is off</legend>
+              ${sharedKeys.map((key) => `<label class="check"><input type="checkbox" name="shared_env_keys" value="${attr(key)}" ${component.shared_env_keys?.includes(key) ? "checked" : ""}> ${escapeHtml(key)}</label>`).join("") || "<p class='muted'>No shared keys configured yet.</p>"}
+            </fieldset>
             <div class="modal-actions">
               <button type="button" class="btn" data-action="close-modal">cancel</button>
               <button class="btn primary" type="submit">${editing ? "save" : "add"}</button>
@@ -1645,6 +1662,7 @@
       command: optional(form.elements.command.value),
       port: optionalNumber(form.elements.port.value),
       env: parseEnvLines(form.elements.env.value || ""),
+      shared_env_keys: form.elements.inherit_all_env.checked ? null : new FormData(form).getAll("shared_env_keys"),
     };
     const editing = Boolean(modal.name);
     const path = editing

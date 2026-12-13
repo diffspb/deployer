@@ -114,6 +114,7 @@ class AddComponentRequest(BaseModel):
     command: str | None = None
     port: int | None = None
     env: dict[str, str] = Field(default_factory=dict)
+    shared_env_keys: list[str] | None = Field(default_factory=list)
 
 
 class AddEndpointRequest(BaseModel):
@@ -408,6 +409,7 @@ def create_app(config: DeployerConfig | None = None) -> FastAPI:
             command=payload.command,
             port=payload.port,
             env_vars=payload.env,
+            shared_env_keys=None if payload.shared_env_keys is None else tuple(payload.shared_env_keys),
         )
         return {"component": _component_payload(component)}
 
@@ -431,6 +433,8 @@ def create_app(config: DeployerConfig | None = None) -> FastAPI:
             command=payload.command,
             port=payload.port,
             env_vars=payload.env,
+            **({"shared_env_keys": None if payload.shared_env_keys is None else tuple(payload.shared_env_keys)}
+               if "shared_env_keys" in payload.model_fields_set else {}),
         )
         return {"component": _component_payload(component)}
 
@@ -1023,6 +1027,7 @@ def _component_payload(component: ProjectComponentRecord) -> dict:
         "command": component.command,
         "port": component.port,
         "env": component.env_vars,
+        "shared_env_keys": component.shared_env_keys,
         "created_at": component.created_at,
         "updated_at": component.updated_at,
     }
@@ -1354,6 +1359,18 @@ def _project_preview_payload(catalog: ServiceCatalog, environment: str, project:
         "public_urls": public_urls,
         "env_file_path": str(runtime.env_file),
         "env_vars": env_vars,
+        "component_env_plan": [
+            {
+                "component": component.name,
+                "mode": "legacy" if component.shared_env_keys is None else "explicit",
+                "inherited_keys": sorted(env_vars) if component.shared_env_keys is None else sorted(component.shared_env_keys),
+                "excluded_shared_keys": [] if component.shared_env_keys is None else sorted(
+                    set(env_vars) - set(component.shared_env_keys) - set(component.env_vars)
+                ),
+                "override_keys": sorted(component.env_vars),
+            }
+            for component in config.components
+        ],
         "resource_bindings": [_resource_binding_payload(binding) for binding in config.resource_bindings],
         "env_file_content": env_file_content,
         "override_path": str(runtime.override_dir / f"{environment}.override.yml"),

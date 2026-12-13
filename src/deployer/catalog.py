@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from types import EllipsisType
 
 from deployer.engine import CommandResult, DeployResult, DeploymentEngine
 from deployer.errors import CommandError, DeployerError
@@ -281,10 +282,12 @@ class ServiceCatalog:
         command: str | None = None,
         port: int | None = None,
         env_vars: dict[str, str] | None = None,
+        shared_env_keys: tuple[str, ...] | None = (),
     ) -> ProjectComponentRecord:
         _validate_project_scope(environment, project)
         _validate_component_name(name)
         _validate_component(mode, compose_service, build_context, dockerfile, image, port)
+        _validate_shared_env_keys(shared_env_keys)
         for key, value in (env_vars or {}).items():
             _validate_env_key(key)
             if "\n" in value:
@@ -302,6 +305,7 @@ class ServiceCatalog:
                 command=command,
                 port=port,
                 env_vars=env_vars,
+                shared_env_keys=shared_env_keys,
             )
         except KeyError as exc:
             raise CatalogError(f"Unknown project: {environment}/{project}") from exc
@@ -369,10 +373,13 @@ class ServiceCatalog:
         command: str | None = None,
         port: int | None = None,
         env_vars: dict[str, str] | None = None,
+        shared_env_keys: tuple[str, ...] | None | EllipsisType = ...,
     ) -> ProjectComponentRecord:
         _validate_project_scope(environment, project)
         _validate_component_name(name)
         _validate_component(mode, compose_service, build_context, dockerfile, image, port)
+        if shared_env_keys is not ...:
+            _validate_shared_env_keys(shared_env_keys)
         for key, value in (env_vars or {}).items():
             _validate_env_key(key)
             if "\n" in value:
@@ -390,6 +397,7 @@ class ServiceCatalog:
                 command=command,
                 port=port,
                 env_vars=env_vars,
+                shared_env_keys=shared_env_keys,
             )
         except KeyError as exc:
             raise CatalogError(f"Unknown component: {environment}/{project}/{name}") from exc
@@ -1643,6 +1651,15 @@ def _validate_project_scope(environment: str, project: str) -> None:
 def _validate_component_name(name: str) -> None:
     if not _TARGET_NAME_RE.fullmatch(name):
         raise CatalogError("Component name must contain lowercase letters, digits, and dashes")
+
+
+def _validate_shared_env_keys(keys: tuple[str, ...] | None) -> None:
+    if keys is None:
+        return
+    for key in keys:
+        _validate_env_key(key)
+    if len(set(keys)) != len(keys):
+        raise CatalogError("Shared environment keys must be unique")
 
 
 def _validate_compose_files(compose_files: tuple[str, ...]) -> None:

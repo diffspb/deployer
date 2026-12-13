@@ -376,6 +376,7 @@ def _handle_components(args: argparse.Namespace, catalog: ServiceCatalog) -> int
             image=args.image,
             command=args.component_command_value,
             port=args.port,
+            shared_env_keys=None if args.inherit_all_env else tuple(args.inherit_env),
         )
         print(f"added\t{args.environment}\t{args.project}\t{component.name}\t{component.mode}")
         return 0
@@ -383,8 +384,19 @@ def _handle_components(args: argparse.Namespace, catalog: ServiceCatalog) -> int
         for component in catalog.state.list_components(args.environment, args.project):
             print(
                 f"{component.name}\tmode={component.mode}\tcompose_service={component.compose_service or '-'}\t"
-                f"build_context={component.build_context or '-'}\timage={component.image or '-'}\tport={component.port or '-'}"
+                f"build_context={component.build_context or '-'}\timage={component.image or '-'}\tport={component.port or '-'}\t"
+                f"shared_env={'legacy-all' if component.shared_env_keys is None else ','.join(component.shared_env_keys) or '-'}"
             )
+        return 0
+    if args.components_command == "env-scope":
+        component = catalog.state.require_component(args.environment, args.project, args.name)
+        catalog.update_component(
+            args.environment, args.project, args.name, mode=component.mode,
+            compose_service=component.compose_service, build_context=component.build_context,
+            dockerfile=component.dockerfile, image=component.image, command=component.command,
+            port=component.port, env_vars=component.env_vars,
+            shared_env_keys=None if args.inherit_all_env else tuple(args.inherit_env),
+        )
         return 0
     raise DeployerError("Unknown components command")
 
@@ -864,6 +876,14 @@ def _parser() -> argparse.ArgumentParser:
     components_add.add_argument("--image")
     components_add.add_argument("--command", dest="component_command_value")
     components_add.add_argument("--port", type=int)
+    component_scope = components_subparsers.add_parser("env-scope")
+    _add_catalog_options(component_scope)
+    for argument in ("environment", "project", "name"):
+        component_scope.add_argument(argument)
+    for component_parser in (components_add, component_scope):
+        inherited = component_parser.add_mutually_exclusive_group()
+        inherited.add_argument("--inherit-env", action="append", default=[], metavar="KEY")
+        inherited.add_argument("--inherit-all-env", action="store_true")
 
     components_list = components_subparsers.add_parser("list")
     _add_catalog_options(components_list)

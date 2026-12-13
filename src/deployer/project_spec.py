@@ -27,6 +27,7 @@ class ProjectSpec:
     endpoints: tuple["EndpointSpec", ...]
     env_file: str | None
     url_prefix: str
+    managed_env_keys: frozenset[str] = frozenset()
 
     @property
     def deployment_key(self) -> str:
@@ -49,6 +50,7 @@ class ComponentSpec:
     port: int | None
     env_vars: dict[str, str]
     mounts: tuple["MountSpec", ...] = ()
+    shared_env_keys: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -82,8 +84,32 @@ def build_project_spec(
     resource_bindings: tuple[ProjectResourceBindingRecord, ...] = (),
     env_file: str | None = None,
 ) -> ProjectSpec:
-    del dependencies
     mounts_by_component = _mounts_by_component(resource_bindings)
+    shared_sources: dict[str, list[tuple[str, str | None]]] = {}
+    for key in project.env_vars:
+        shared_sources.setdefault(key, []).append(("project", None))
+    for dependency in dependencies:
+        for key in dependency.outputs:
+            shared_sources.setdefault(key, []).append((f"dependency {dependency.name}", None))
+    for binding in resource_bindings:
+        for key in binding.outputs:
+            shared_sources.setdefault(key, []).append((f"resource binding {binding.name}", binding.component))
+    seen = set()
+    scoped = any(component.shared_env_keys is not None for component in components)
+    for component in components:
+        service = component.compose_service or component.name
+        if service in seen and scoped:
+            raise ValueError(f"Multiple components target Compose service {service}")
+        seen.add(service)
+        for key in component.shared_env_keys or ():
+            sources = shared_sources.get(key, [])
+            if not sources:
+                raise ValueError(f"Component {component.name}: unknown shared key {key}")
+            if len(sources) != 1 or key in component.env_vars:
+                raise ValueError(f"Component {component.name}: ambiguous source for shared key {key}")
+            source, recipient = sources[0]
+            if recipient is not None and recipient != component.name:
+                raise ValueError(f"Component {component.name}: key {key} belongs to {source} for {recipient}")
     component_specs = tuple(_component_spec(component, mounts_by_component.get(component.name, ())) for component in components)
     endpoint_specs = tuple(_endpoint_spec(endpoint) for endpoint in endpoints)
     return ProjectSpec(
@@ -95,6 +121,7 @@ def build_project_spec(
         endpoints=endpoint_specs,
         env_file=env_file,
         url_prefix=profile.url_prefix,
+        managed_env_keys=frozenset(shared_sources),
     )
 
 
@@ -164,7 +191,9 @@ def project_compose_command(
     for file in spec.compose_files:
         command.extend(["-f", file])
     command.extend(["-f", str(override_path)])
-    if action == "up":
+    if action == "config":
+        command.extend(["config", "--format", "json"])
+    elif action == "up":
         command.extend(["up", "-d", "--build", "--force-recreate"])
     elif action == "stop":
         command.append("stop")
@@ -208,6 +237,7 @@ def _component_spec(component: ProjectComponentRecord, mounts: tuple[MountSpec, 
         port=component.port,
         env_vars=dict(component.env_vars),
         mounts=mounts,
+        shared_env_keys=component.shared_env_keys,
     )
 
 
@@ -229,10 +259,12 @@ def _base_service_config(component: ComponentSpec, spec: ProjectSpec, platform: 
     service_config: dict = {
         "networks": [platform.network],
     }
-    if spec.env_file:
+    if spec.env_file and component.shared_env_keys is None:
         service_config["env_file"] = spec.env_file
-    if component.env_vars:
-        service_config["environment"] = dict(sorted(component.env_vars.items()))
+    environment = {key: f"${{{key}?Missing shared key {key}}}" for key in component.shared_env_keys or ()}
+    environment.update(component.env_vars)
+    if environment:
+        service_config["environment"] = dict(sorted(environment.items()))
     if component.mode == "build":
         build_config: dict = {"context": component.build_context or "."}
         if component.dockerfile:
