@@ -1484,6 +1484,7 @@
                 ${option("postgres", modal.resourceType || "postgres")}
                 ${option("docker-volumes", modal.resourceType || "postgres")}
                 ${option("file-secret", modal.resourceType || "postgres")}
+                ${option("checkpoint-client", modal.resourceType || "postgres")}
                 ${option("generic", modal.resourceType || "postgres")}
               </select>
             </label>

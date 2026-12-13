@@ -370,9 +370,11 @@ Source: [Checkpoint specification, revision 1](https://atlas.dev.busypage.ru/che
 - [x] DP-03/05 baseline: component-scoped read-only file references and duplicate simple Host/PathPrefix checks within a project.
 - [ ] Complete DP-02/03/05: redaction of legacy previews, plan sources for all inputs, and route ownership across projects.
 - [ ] Run AT-01 through AT-05 and AT-09 on a copy of Checkpoint dev using [the acceptance procedure](checkpoint-acceptance.md). Preserve the copy's registration and volumes between attempts.
-- [ ] DP-08 through DP-11: design and implement the existing-client OIDC binding, in-container metadata check, and explicit rotation/rollback.
+- [x] Базовая привязка DP-08/09: существующий клиент, компонент, маршрут и файловая ссылка. Проверка callback и файла до запуска.
 - [x] Базовая проверка DP-10: команда CLI для Discovery и JWKS из контейнера; проверена на копии Checkpoint.
-- [ ] Подключить проверку DP-10 к готовности деплоя после реализации управляемой привязки и ротации.
+- [x] Подключить проверку DP-10 из контейнера к готовности деплоя с привязкой.
+- [ ] DP-09/11: предпросмотр замены пары «Client ID и версия файла», применение, аудит и возврат к прежней регистрации.
+- [ ] Провести приёмку поставки Б с заменой и возвратом регистрации на копии (AT-06–09).
 
 ## Architecture Review Checklist
 

@@ -200,6 +200,34 @@ During deploy, Deployer rejects equivalent simple `Host` and optional
 `PathPrefix` rules in the source Compose and catalog. It also rejects reuse
 of a generated router name. A host-wide route and a narrower path can coexist.
 
+### Привязка клиента Checkpoint
+
+Создайте ресурс `checkpoint-client` с конфигурацией
+`{"reference":"client-v1.json"}`. Файл готовит оператор из существующей
+регистрации в формате Checkpoint Probe. Вместе с секретом нужны поля
+`client`, `issuer`, `origin`, `audience`, `editors` и `service`.
+Путь и права файла задаются так же, как для `file-secret`.
+
+В привязке укажите компонент и конфигурацию ниже. Поля `outputs` и
+`mounts` оставьте пустыми.
+
+```json
+{
+  "target": "/run/secrets/client.json",
+  "endpoint": "probe",
+  "client_id": "checkpoint-test-web",
+  "issuer": "https://checkpoint.dev.busypage.ru/o",
+  "redirect_uri": "https://checkpoint-test.dev.busypage.ru/callback/"
+}
+```
+
+Маршрут должен принадлежать этому компоненту, обслуживать весь хост и иметь
+`auth: none`. Deployer сверяет адрес возврата и содержимое подготовленного
+файла до пересоздания контейнеров, монтирует файл только на чтение и выставляет
+`PROBE_CONFIG`. Затем проверяет Discovery и JWKS из запущенного компонента.
+Фактический вход проверяется отдельно. Смена регистрации через Deployer пока
+не реализована.
+
 ## Agent Deployments
 
 Each agent token allows deploying the configured ref of one existing project in

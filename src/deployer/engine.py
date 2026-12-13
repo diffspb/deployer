@@ -162,6 +162,8 @@ class DeploymentEngine:
                     log_parts.extend(messages)
                     if not ready:
                         raise RuntimeError("Project started but HTTPS readiness failed")
+                    for binding in spec.checkpoint_bindings:
+                        log_parts.append(self._check_checkpoint_issuer(spec, override_path, binding.component, binding.issuer))
                 log = "\n".join(part for part in log_parts if part)
                 self.state.finish_deployment(deployment_id, "success", log)
                 return DeployResult(deployment_id, spec.name, spec.environment, "success", log, override_path)
@@ -189,11 +191,29 @@ class DeploymentEngine:
             validate_project_routes(spec, source)
         scoped = [component for component in spec.components if component.shared_env_keys is not None]
         files = [(component.service, mount) for component in spec.components for mount in component.mounts
-                 if mount.type == "secret-file"]
+                 if mount.type in {"secret-file", "checkpoint-client"}]
         if not scoped and not files and not spec.endpoints:
             return
         services = self._compose_services(spec, override_path, env_file)
         self._validate_file_bindings(spec, services, files)
+        for binding in spec.checkpoint_bindings:
+            try:
+                with binding.source.open("rb") as file:
+                    raw = file.read(65537)
+                config = json.loads(raw) if len(raw) <= 65536 else None
+            except (OSError, ValueError):
+                config = None
+            if not isinstance(config, dict) or not (
+                config.get("client") == binding.client_id
+                and config.get("issuer") == binding.issuer
+                and config.get("origin") == binding.redirect_uri.removesuffix("/callback/")
+                and all(isinstance(config.get(key), str) and config[key].strip()
+                        for key in ("secret", "audience", "editors", "service"))
+            ):
+                raise RuntimeError(f"Checkpoint client file for {binding.component} does not match the binding")
+            service = next(item.service for item in spec.components if item.name == binding.component)
+            if (services[service].get("environment") or {}).get("PROBE_CONFIG") != binding.target:
+                raise RuntimeError(f"Checkpoint file for {binding.component} is not selected in merged Compose")
         for component in scoped:
             if component.service not in services:
                 raise RuntimeError(f"Component {component.name} is missing from merged Compose")
@@ -261,6 +281,10 @@ class DeploymentEngine:
             return self.project_health_checker(targets)
 
     def check_checkpoint_issuer(self, spec: ProjectSpec, override_path: Path, component: str, issuer: str) -> str:
+        with _project_lock(spec.deployment_key):
+            return self._check_checkpoint_issuer(spec, override_path, component, issuer)
+
+    def _check_checkpoint_issuer(self, spec: ProjectSpec, override_path: Path, component: str, issuer: str) -> str:
         oidc_probe.validate_issuer(issuer)
         service = next((item.service for item in spec.components if item.name == component), None)
         if service is None:
@@ -268,14 +292,13 @@ class DeploymentEngine:
         script = Path(oidc_probe.__file__).read_text(encoding="utf-8")
         command = project_compose_command(spec, override_path, action="exec")
         command.extend([service, "python", "-c", script, issuer])
-        with _project_lock(spec.deployment_key):
-            try:
-                result = self.runner.run(command, cwd=spec.source_dir)
-            except CommandError as exc:
-                status = exc.output.strip()
-                if not re.fullmatch(r"(?:discovery|jwks): (?:issuer-mismatch|untrusted-endpoint|no-usable-key|http-[1-5]\d\d|connection|tls|dns|timeout|invalid-response)", status):
-                    status = "unable to run the OIDC probe in the component"
-                raise ValueError(f"{component}: {status}") from None
+        try:
+            result = self.runner.run(command, cwd=spec.source_dir)
+        except CommandError as exc:
+            status = exc.output.strip()
+            if not re.fullmatch(r"(?:discovery|jwks): (?:issuer-mismatch|untrusted-endpoint|no-usable-key|http-[1-5]\d\d|connection|tls|dns|timeout|invalid-response)", status):
+                status = "unable to run the OIDC probe in the component"
+            raise ValueError(f"{component}: {status}") from None
         if result.output.strip() != "OIDC discovery and JWKS verified":
             raise ValueError(f"{component}: unexpected OIDC probe response")
         return f"{component}: OIDC discovery and JWKS verified"

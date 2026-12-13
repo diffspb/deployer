@@ -12,6 +12,7 @@ from types import EllipsisType
 from deployer.engine import CommandResult, DeployResult, DeploymentEngine
 from deployer.errors import CommandError, DeployerError
 from deployer.manifest import load_manifest
+from deployer.oidc_probe import validate_issuer
 from deployer.project_spec import build_project_spec, project_file_secret_root
 from deployer.runner import CommandRunner
 from deployer.state import (
@@ -524,7 +525,7 @@ class ServiceCatalog:
         _validate_component_name(name)
         if not type.strip():
             raise CatalogError("Resource type must be non-empty")
-        if type == "file-secret":
+        if type in {"file-secret", "checkpoint-client"}:
             _file_secret_mount(environment, "validation", config or {}, {"target": "/run/secrets/file"})
         try:
             return self.state.add_environment_resource(environment, name, type, config=config)
@@ -556,11 +557,24 @@ class ServiceCatalog:
             raise CatalogError(f"Unknown environment resource: {environment}/{resource_name}") from exc
         if resource.type == "postgres":
             resolved_outputs.update(_postgres_binding_outputs(resource.config, config or {}, resolved_outputs))
-        if resource.type == "file-secret":
+        if resource.type in {"file-secret", "checkpoint-client"}:
             if not component or outputs or mounts:
                 raise CatalogError("File secrets require one component and do not accept explicit outputs or mounts")
-            mounts = (_file_secret_mount(environment, project, resource.config, config or {}),)
-        elif any(mount.get("type") == "secret-file" for mount in mounts):
+            settings = config or {}
+            if resource.type == "checkpoint-client":
+                if set(settings) != {"target", "issuer", "endpoint", "client_id", "redirect_uri"} or not all(
+                    isinstance(value, str) and value.strip() for value in settings.values()
+                ):
+                    raise CatalogError("Checkpoint binding requires target, issuer, endpoint, client_id and redirect_uri")
+                try:
+                    validate_issuer(settings["issuer"])
+                except ValueError as exc:
+                    raise CatalogError(str(exc)) from None
+            mount = _file_secret_mount(environment, project, resource.config, {"target": settings.get("target")})
+            mounts = ({**mount, "type": resource.type if resource.type == "checkpoint-client" else "secret-file"},)
+            if resource.type == "file-secret" and set(settings) != {"target"}:
+                raise CatalogError("File secret binding accepts only target")
+        elif any(mount.get("type") in {"secret-file", "checkpoint-client"} for mount in mounts):
             raise CatalogError("Secret-file mounts require a file-secret resource")
         for key, value in resolved_outputs.items():
             _validate_env_key(key)
@@ -601,11 +615,11 @@ class ServiceCatalog:
             return self._plan_postgres_binding(environment, project, binding, resource)
         if resource.type in {"docker-volumes", "docker-volume", "volume"}:
             return self._plan_volume_binding(environment, project, binding, resource)
-        if resource.type == "file-secret":
+        if resource.type in {"file-secret", "checkpoint-client"}:
             mount = binding.mounts[0]
             return ResourceProvisionPlan(
                 environment, project, binding.name, resource.name, resource.type,
-                {"component": binding.component, "target": mount["target"], "reference": Path(mount["source"]).name,
+                {**binding.config, "component": binding.component, "target": mount["target"], "reference": Path(mount["source"]).name,
                  "read_only": True}, {}, ("Use the operator-provisioned file; mount it read-only on the selected component",), (),
             )
         raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")
@@ -785,7 +799,7 @@ class ServiceCatalog:
             return self._apply_postgres_binding(environment, project, binding, resource, dry_run)
         if resource.type in {"docker-volumes", "docker-volume", "volume"}:
             return self._apply_volume_binding(environment, project, binding, resource, dry_run)
-        if resource.type == "file-secret":
+        if resource.type in {"file-secret", "checkpoint-client"}:
             plan = self.plan_project_resource_binding(environment, project, name)
             return plan, "File reference saved; deploy applies this mount"
         raise CatalogError(f"Managed provisioning is not supported for resource type: {resource.type}")

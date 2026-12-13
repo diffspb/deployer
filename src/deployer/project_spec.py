@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 
 from deployer.platform import DEFAULT_PLATFORM, Platform
+from deployer.oidc_probe import validate_issuer
 from deployer.state import (
     EnvironmentProfileRecord,
     EnvironmentProjectRecord,
@@ -28,6 +29,7 @@ class ProjectSpec:
     env_file: str | None
     url_prefix: str
     managed_env_keys: frozenset[str] = frozenset()
+    checkpoint_bindings: tuple["CheckpointBinding", ...] = ()
 
     @property
     def deployment_key(self) -> str:
@@ -75,6 +77,17 @@ class MountSpec:
     external: bool = False
 
 
+@dataclass(frozen=True)
+class CheckpointBinding:
+    component: str
+    endpoint: str
+    issuer: str
+    client_id: str
+    redirect_uri: str
+    target: str
+    source: Path
+
+
 def project_file_secret_root(environment: str, project: str) -> Path:
     return Path("/etc/deployer/file-secrets") / environment / project
 
@@ -116,7 +129,7 @@ def build_project_spec(
                 raise ValueError(f"Component {component.name}: key {key} belongs to {source} for {recipient}")
     component_specs = tuple(_component_spec(component, mounts_by_component.get(component.name, ())) for component in components)
     endpoint_specs = tuple(_endpoint_spec(endpoint) for endpoint in endpoints)
-    return ProjectSpec(
+    spec = ProjectSpec(
         environment=project.environment,
         name=project.name,
         source_dir=Path(project.source_path),
@@ -126,7 +139,26 @@ def build_project_spec(
         env_file=env_file,
         url_prefix=profile.url_prefix,
         managed_env_keys=frozenset(shared_sources),
+        checkpoint_bindings=tuple(
+            CheckpointBinding(binding.component, binding.config["endpoint"], binding.config["issuer"],
+                              binding.config["client_id"], binding.config["redirect_uri"],
+                              binding.mounts[0]["target"], Path(binding.mounts[0]["source"]))
+            for binding in resource_bindings if binding.mounts and binding.mounts[0].get("type") == "checkpoint-client"
+        ),
     )
+    for binding in spec.checkpoint_bindings:
+        endpoint = next((item for item in spec.endpoints if item.name == binding.endpoint), None)
+        if endpoint is None or endpoint.component != binding.component or endpoint.auth != "none":
+            raise ValueError(f"Checkpoint binding for {binding.component} requires its own non-SSO endpoint")
+        if endpoint.path_prefix not in (None, "/"):
+            raise ValueError(f"Checkpoint binding for {binding.component} requires a host-wide endpoint")
+        expected = f"https://{project_route_host(spec, endpoint)}/callback/"
+        if binding.redirect_uri != expected:
+            raise ValueError(f"Checkpoint callback for {binding.component} does not match endpoint {binding.endpoint}")
+        validate_issuer(expected.removesuffix("/callback/"))
+    if len({binding.component for binding in spec.checkpoint_bindings}) != len(spec.checkpoint_bindings):
+        raise ValueError("A component can have only one Checkpoint client binding")
+    return spec
 
 
 def build_project_override(spec: ProjectSpec, platform: Platform = DEFAULT_PLATFORM) -> dict:
@@ -272,6 +304,11 @@ def _base_service_config(component: ComponentSpec, spec: ProjectSpec, platform: 
         service_config["env_file"] = spec.env_file
     environment = {key: f"${{{key}?Missing shared key {key}}}" for key in component.shared_env_keys or ()}
     environment.update(component.env_vars)
+    for binding in spec.checkpoint_bindings:
+        if binding.component == component.name:
+            if "PROBE_CONFIG" in environment:
+                raise ValueError(f"Checkpoint binding for {component.name} owns PROBE_CONFIG")
+            environment["PROBE_CONFIG"] = binding.target
     if environment:
         service_config["environment"] = dict(sorted(environment.items()))
     if component.mode == "build":
@@ -287,7 +324,7 @@ def _base_service_config(component: ComponentSpec, spec: ProjectSpec, platform: 
         service_config["volumes"] = [
             {"type": "bind", "source": mount.source, "target": mount.target,
              "read_only": True, "bind": {"create_host_path": False}}
-            if mount.type == "secret-file" else _mount_value(mount)
+            if mount.type in {"secret-file", "checkpoint-client"} else _mount_value(mount)
             for mount in component.mounts
         ]
     return service_config

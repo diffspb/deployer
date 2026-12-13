@@ -1371,7 +1371,7 @@ def _project_preview_payload(catalog: ServiceCatalog, environment: str, project:
                 "file_mounts": [
                     {"reference": Path(mount["source"]).name, "target": mount["target"], "read_only": True}
                     for binding in config.resource_bindings if binding.component == component.name
-                    for mount in binding.mounts if mount.get("type") == "secret-file"
+                    for mount in binding.mounts if mount.get("type") in {"secret-file", "checkpoint-client"}
                 ],
             }
             for component in config.components

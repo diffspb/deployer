@@ -304,6 +304,60 @@ def test_project_shared_env_scopes_preserve_legacy_and_block_unassigned_compose_
     assert services["probe"]["environment"] == {"APP_ORIGIN": "${APP_ORIGIN?Missing shared key APP_ORIGIN}"}
 
 
+def test_checkpoint_binding_checks_file_callback_and_metadata(tmp_path, monkeypatch):
+    import json
+    import pytest
+
+    root = tmp_path / "secrets" / "dev" / "checkpoint"
+    root.mkdir(parents=True)
+    secret = root / "client-v1.json"
+    public = "https://probe.dev.busypage.ru"
+    issuer = "https://issuer.dev.busypage.ru/o"
+    settings = {"client": "probe-client", "issuer": issuer, "origin": public,
+                "secret": "test-secret-marker", "audience": "probe", "editors": "1", "service": "1"}
+    secret.write_text(json.dumps(settings))
+    monkeypatch.setattr("deployer.catalog.project_file_secret_root", lambda *_: root)
+    monkeypatch.setattr("deployer.engine.project_file_secret_root", lambda *_: root)
+    state = StateStore(tmp_path / "state.db")
+    catalog = ServiceCatalog(state, runtime_dir=tmp_path / "runtime")
+    catalog.add_project_local("dev", "checkpoint", tmp_path, compose_files=())
+    catalog.add_component("dev", "checkpoint", "probe", mode="image", image="example:test")
+    catalog.add_endpoint("dev", "checkpoint", "web", "probe", 8000, subdomain="probe")
+    catalog.add_environment_resource("dev", "client", "checkpoint-client", {"reference": secret.name})
+    target = "/run/secrets/client.json"
+    binding_config = {"target": target, "issuer": issuer, "endpoint": "web",
+                      "client_id": "probe-client", "redirect_uri": public + "/callback/"}
+    binding = catalog.bind_project_resource("dev", "checkpoint", "oidc", "client", "probe", binding_config)
+    calls = []
+
+    class Runner:
+        def run(self, args, cwd, env=None):
+            calls.append(args)
+            if "config" in args:
+                data = {"services": {"probe": {"environment": {"PROBE_CONFIG": target}, "volumes": [
+                    {"type": "bind", "source": str(secret), "target": target, "read_only": True}
+                ]}}}
+                return CommandResult(tuple(args), 0, json.dumps(data))
+            if "exec" in args:
+                return CommandResult(tuple(args), 0, "OIDC discovery and JWKS verified")
+            return CommandResult(tuple(args), 0, "")
+
+    engine = DeploymentEngine(state, runner=Runner())
+    result = catalog.deploy_project("dev", "checkpoint", engine)
+    assert result.status == "success"
+    assert [next(action for action in ("config", "up", "exec") if action in args) for args in calls] == ["config", "up", "exec"]
+    assert "test-secret-marker" not in result.log + result.override_path.read_text() + repr(calls)
+    calls.clear()
+    secret.write_text(json.dumps({**settings, "client": "other"}))
+    result = catalog.deploy_project("dev", "checkpoint", engine)
+    assert result.status == "failed" and "does not match the binding" in result.log
+    assert len(calls) == 1 and "config" in calls[0]
+    state.update_project_resource_binding("dev", "checkpoint", binding.name,
+                                          config={**binding_config, "redirect_uri": public + "/wrong/"})
+    with pytest.raises(ValueError, match="does not match endpoint"):
+        catalog.project_spec("dev", "checkpoint")
+
+
 def test_project_preflight_routes_and_file_secret(tmp_path, monkeypatch):
     import json
     import pytest
