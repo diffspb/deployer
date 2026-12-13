@@ -371,6 +371,8 @@ Source: [Checkpoint specification, revision 1](https://atlas.dev.busypage.ru/che
 - [ ] Complete DP-02/03/05: redaction of legacy previews, plan sources for all inputs, and route ownership across projects.
 - [ ] Run AT-01 through AT-05 and AT-09 on a copy of Checkpoint dev using [the acceptance procedure](checkpoint-acceptance.md). Preserve the copy's registration and volumes between attempts.
 - [ ] DP-08 through DP-11: design and implement the existing-client OIDC binding, in-container metadata check, and explicit rotation/rollback.
+- [x] Базовая проверка DP-10: команда CLI для Discovery и JWKS из контейнера; проверена на копии Checkpoint.
+- [ ] Подключить проверку DP-10 к готовности деплоя после реализации управляемой привязки и ротации.
 
 ## Architecture Review Checklist
 

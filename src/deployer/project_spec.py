@@ -200,6 +200,8 @@ def project_compose_command(
         command.extend(["config", "--format", "json"])
         if override_path is None:
             command.append("--no-consistency")
+    elif action == "exec":
+        command.extend(["exec", "-T"])
     elif action == "up":
         command.extend(["up", "-d", "--build", "--force-recreate"])
     elif action == "stop":

@@ -155,6 +155,16 @@ Use **Check readiness** on the project page or run
 `deployer check-readiness dev checkpoint` to repeat these checks without
 recreating containers. A dry run does not update the project's deployed version.
 
+### Проверка издателя Checkpoint из приложения
+
+Запустите `deployer check-checkpoint-issuer dev checkpoint probe https://checkpoint.dev.busypage.ru/o`.
+Укажите доверенный issuer из конфигурации оператора. Команда выполняет
+проверку Discovery и JWKS в уже запущенном компоненте с Python. Она проверяет
+TLS, точное совпадение issuer, адреса профиля Checkpoint и наличие ключа RS256.
+Данные регистрации клиента не используются. Редиректы не выполняются.
+Проверка не пересоздаёт контейнер, не проверяет вход и не обновляет статус
+поставки.
+
 ## Component Environment
 
 The project env file remains available for Compose interpolation. New catalog

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from deployer import oidc_probe
 from deployer.errors import CommandError
 from deployer.health import check_health, check_project_health, project_health_targets
 from deployer.manifest import Manifest, load_manifest
@@ -257,6 +259,26 @@ class DeploymentEngine:
             if not targets:
                 return False, ["No endpoint healthchecks configured"]
             return self.project_health_checker(targets)
+
+    def check_checkpoint_issuer(self, spec: ProjectSpec, override_path: Path, component: str, issuer: str) -> str:
+        oidc_probe.validate_issuer(issuer)
+        service = next((item.service for item in spec.components if item.name == component), None)
+        if service is None:
+            raise ValueError(f"Unknown component: {component}")
+        script = Path(oidc_probe.__file__).read_text(encoding="utf-8")
+        command = project_compose_command(spec, override_path, action="exec")
+        command.extend([service, "python", "-c", script, issuer])
+        with _project_lock(spec.deployment_key):
+            try:
+                result = self.runner.run(command, cwd=spec.source_dir)
+            except CommandError as exc:
+                status = exc.output.strip()
+                if not re.fullmatch(r"(?:discovery|jwks): (?:issuer-mismatch|untrusted-endpoint|no-usable-key|http-[1-5]\d\d|connection|tls|dns|timeout|invalid-response)", status):
+                    status = "unable to run the OIDC probe in the component"
+                raise ValueError(f"{component}: {status}") from None
+        if result.output.strip() != "OIDC discovery and JWKS verified":
+            raise ValueError(f"{component}: unexpected OIDC probe response")
+        return f"{component}: OIDC discovery and JWKS verified"
 
     def down_project(
         self,

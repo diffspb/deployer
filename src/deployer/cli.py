@@ -158,10 +158,17 @@ def main(argv: list[str] | None = None) -> int:
                 result = catalog.restart(args.target, engine, environment=args.environment, dry_run=args.dry_run)
             print(result.log)
             return 0 if result.status == "success" else 1
-        if args.command == "check-readiness":
+        if args.command in {"check-readiness", "check-checkpoint-issuer"}:
             state = StateStore(args.state_db)
             catalog = ServiceCatalog(state, runtime_dir=args.runtime_dir)
-            ready, messages = DeploymentEngine(state).check_project(catalog.project_spec(args.environment, args.project))
+            engine = DeploymentEngine(state)
+            spec = catalog.project_spec(args.environment, args.project)
+            if args.command == "check-checkpoint-issuer":
+                runtime = catalog.resolve_project_runtime(args.environment, args.project)
+                override = runtime.override_dir / f"{args.environment}.override.yml"
+                print(engine.check_checkpoint_issuer(spec, override, args.component, args.issuer))
+                return 0
+            ready, messages = engine.check_project(spec)
             print("\n".join(messages))
             return 0 if ready else 1
         if args.command == "status":
@@ -709,6 +716,11 @@ def _parser() -> argparse.ArgumentParser:
     readiness.add_argument("project")
     readiness.add_argument("--state-db", type=Path, default=config.state_db)
     readiness.add_argument("--runtime-dir", type=Path, default=config.runtime_dir)
+
+    oidc = subparsers.add_parser("check-checkpoint-issuer")
+    for argument in ("environment", "project", "component", "issuer"):
+        oidc.add_argument(argument)
+    _add_catalog_options(oidc)
 
     status = subparsers.add_parser("status")
     status.add_argument("target")
