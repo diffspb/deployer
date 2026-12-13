@@ -1,6 +1,7 @@
-from urllib.error import URLError
+from ssl import SSLCertVerificationError
+from urllib.error import HTTPError, URLError
 
-from deployer.health import check_health, healthcheck_url
+from deployer.health import _NoRedirect, _probe_https, check_health, check_project_health, healthcheck_url
 from deployer.manifest import parse_manifest
 
 
@@ -64,3 +65,47 @@ def test_check_health_timeout_is_reported_as_failed_healthcheck(monkeypatch):
     assert ok is False
     assert "healthcheck failed" in message
     assert "read operation timed out" in message
+
+
+def test_project_readiness_requires_both_routes_and_retries_only_pending(monkeypatch):
+    clock = [0]
+    monkeypatch.setattr("deployer.health.monotonic", lambda: clock[0])
+    monkeypatch.setattr("deployer.health.sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    targets = [
+        ("app/web", "app.example", "https://app.example/health"),
+        ("probe/web", "probe.example", "https://probe.example/health"),
+    ]
+    calls = []
+
+    def probe(opener, url, timeout):
+        calls.append(url)
+        return "http-status-302" if url == targets[1][2] else None
+
+    monkeypatch.setattr("deployer.health._probe_https", probe)
+    ready, messages = check_project_health(targets, timeout_seconds=10, interval_seconds=5)
+    assert not ready
+    assert calls == [targets[0][2], targets[1][2], targets[1][2]]
+    assert "ready: app/web" in messages[0]
+    assert "attempts=2" in messages[1] and "error=http-status-302" in messages[1]
+
+    def recovering_probe(opener, url, timeout):
+        return "connection" if url == targets[1][2] and clock[0] == 10 else None
+
+    monkeypatch.setattr("deployer.health._probe_https", recovering_probe)
+    ready, messages = check_project_health(targets, timeout_seconds=10, interval_seconds=5)
+    assert ready
+    assert "attempts=2" in messages[1]
+
+
+def test_https_probe_rejects_redirects_and_reports_tls_without_raw_error():
+    class Opener:
+        def __init__(self, error):
+            self.error = error
+
+        def open(self, request, timeout):
+            raise self.error
+
+    url = "https://app.example/health"
+    assert _NoRedirect().redirect_request(None, None, 302, "", {}, "https://other.example/") is None
+    assert _probe_https(Opener(HTTPError(url, 302, "", {}, None)), url, 5) == "http-status-302"
+    assert _probe_https(Opener(URLError(SSLCertVerificationError("untrusted"))), url, 5) == "tls"

@@ -549,6 +549,7 @@
           <div class="actions">
             <button class="btn" data-action="open-logs" data-env="${attr(environment)}" data-project="${attr(projectName)}">logs</button>
             <button class="btn" data-action="runtime-action" data-runtime-action="restart" data-env="${attr(environment)}" data-project="${attr(projectName)}">restart</button>
+            <button class="btn" data-action="runtime-action" data-runtime-action="check-readiness" data-env="${attr(environment)}" data-project="${attr(projectName)}">check readiness</button>
             <button class="btn" data-action="runtime-action" data-runtime-action="stop" data-env="${attr(environment)}" data-project="${attr(projectName)}">stop</button>
             <button class="btn primary" data-action="runtime-action" data-runtime-action="deploy" data-env="${attr(environment)}" data-project="${attr(projectName)}">deploy</button>
           </div>
@@ -1033,7 +1034,7 @@
             ` : ""}
             ${action === "deploy-candidate" ? `<p>Candidate: ${mono(project?.candidate_ref || "-")} ${mono(short(project?.candidate_commit))}</p>` : ""}
             ${["stop", "down"].includes(action) ? `<p class="warn-text">This changes runtime state. Confirm before continuing.</p>` : ""}
-            <label class="check"><input type="checkbox" name="dry_run"> dry run</label>
+            ${action === "check-readiness" ? "<p>Check configured HTTPS endpoints without recreating containers.</p>" : '<label class="check"><input type="checkbox" name="dry_run"> dry run</label>'}
             <div class="modal-actions">
               <button type="button" class="btn" data-action="close-modal">cancel</button>
               <button class="btn primary" type="submit">${escapeHtml(action)}</button>

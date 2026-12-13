@@ -271,7 +271,7 @@ def test_api_runtime_target_crud_and_dynamic_deploy(tmp_path: Path):
     assert response.json() == {"removed": True, "service": "myapp", "environment": "stage"}
 
 
-def test_api_environment_project_workflow_without_manifest(tmp_path: Path):
+def test_api_environment_project_workflow_without_manifest(tmp_path: Path, monkeypatch):
     source = tmp_path / "source"
     source.mkdir()
     (source / "docker-compose.yml").write_text(
@@ -470,8 +470,17 @@ services:
     assert "deployer.yml" not in job["log"]
 
     detail = client.get("/api/environments/dev/projects/tasktrack").json()
-    assert detail["current_ref"] == "dev"
-    assert detail["last_deployment_id"] == job["deployment_id"]
+    assert detail["current_ref"] is None
+    assert detail["last_deployment_id"] is None
+
+    monkeypatch.setattr("deployer.api.DeploymentEngine.check_project", lambda self, spec: (False, ["probe failed"]))
+    check = client.post("/api/environments/dev/projects/tasktrack/check-readiness")
+    assert check.status_code == 202
+    readiness_job = client.get(f"/api/jobs/{check.json()['id']}").json()
+    assert readiness_job["action"] == "check-readiness"
+    assert readiness_job["status"] == "failed"
+    assert readiness_job["log"] == "probe failed"
+    assert readiness_job["deployment_id"] is None
 
     assert client.delete("/api/environments/dev/projects/tasktrack/endpoints/web").status_code == 200
     assert client.delete("/api/environments/dev/projects/tasktrack/dependencies/postgres").status_code == 200

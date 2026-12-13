@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from deployer.errors import CommandError
-from deployer.health import check_health
+from deployer.health import check_health, check_project_health, project_health_targets
 from deployer.manifest import Manifest, load_manifest
 from deployer.override import write_override
 from deployer.project_spec import ProjectSpec, project_compose_command, write_project_override
@@ -47,10 +47,12 @@ class DeploymentEngine:
         state: StateStore,
         runner: CommandRunner | None = None,
         health_checker=check_health,
+        project_health_checker=check_project_health,
     ):
         self.state = state
         self.runner = runner or CommandRunner()
         self.health_checker = health_checker
+        self.project_health_checker = project_health_checker
 
     def deploy(
         self,
@@ -124,7 +126,7 @@ class DeploymentEngine:
         deployment_id = self.state.create_deployment(
             spec.name,
             spec.environment,
-            "deploy",
+            "preview" if dry_run else "deploy",
             version,
         )
         log_parts: list[str] = []
@@ -134,6 +136,7 @@ class DeploymentEngine:
         lock = _project_lock(spec.deployment_key)
         with lock:
             try:
+                targets = project_health_targets(spec)
                 override_path = write_project_override(spec, output_dir)
                 log_parts.append(f"Generated override: {override_path}")
                 command = project_compose_command(spec, override_path, env_file=env_file)
@@ -143,6 +146,11 @@ class DeploymentEngine:
                 else:
                     result = self.runner.run(command, cwd=spec.source_dir, env=COMPOSE_BUILD_ENV)
                     log_parts.append(result.output)
+                    log_parts.append("Compose applied; checking HTTPS readiness")
+                    ready, messages = self.project_health_checker(targets)
+                    log_parts.extend(messages)
+                    if not ready:
+                        raise RuntimeError("Project started but HTTPS readiness failed")
                 log = "\n".join(part for part in log_parts if part)
                 self.state.finish_deployment(deployment_id, "success", log)
                 return DeployResult(deployment_id, spec.name, spec.environment, "success", log, override_path)
@@ -169,6 +177,13 @@ class DeploymentEngine:
             override_dir=override_dir,
             env_file=env_file,
         )
+
+    def check_project(self, spec: ProjectSpec) -> tuple[bool, list[str]]:
+        with _project_lock(spec.deployment_key):
+            targets = project_health_targets(spec)
+            if not targets:
+                return False, ["No endpoint healthchecks configured"]
+            return self.project_health_checker(targets)
 
     def down_project(
         self,

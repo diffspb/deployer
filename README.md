@@ -142,6 +142,19 @@ The UI also shows backend/frontend version metadata, Docker image build commit/d
 with a version query string. Use `make docker-build` instead of a raw `docker build` if you want build metadata
 to include the current git commit and UTC build time.
 
+## Project HTTPS Readiness
+
+Set `Healthcheck path` on each required endpoint. After Compose starts a project,
+Deployer checks all configured paths over HTTPS. Each must return HTTP 200 without
+a redirect or login. The shared wait budget is 90 seconds, with a five-second
+retry interval. Endpoints without a health path are skipped. A failed check
+marks the job failed and leaves the previous successful deployment ID intact.
+Containers remain available for diagnosis.
+
+Use **Check readiness** on the project page or run
+`deployer check-readiness dev checkpoint` to repeat these checks without
+recreating containers. A dry run does not update the project's deployed version.
+
 ## Agent Deployments
 
 Each agent token allows deploying the configured ref of one existing project in

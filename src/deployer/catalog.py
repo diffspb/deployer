@@ -803,13 +803,14 @@ class ServiceCatalog:
         dry_run: bool = False,
     ) -> DeployResult:
         runtime = self.prepare_project_runtime(environment, project_name, ref)
-        self.state.update_project_source_state(
-            environment,
-            project_name,
-            version or runtime.ref,
-            runtime.ref,
-            runtime.commit_hash,
-        )
+        if not dry_run:
+            self.state.update_project_source_state(
+                environment,
+                project_name,
+                version or runtime.ref,
+                runtime.ref,
+                runtime.commit_hash,
+            )
         spec = self.project_spec(environment, project_name)
         result = engine.deploy_project(
             spec,
@@ -827,7 +828,7 @@ class ServiceCatalog:
             merged_log,
             result.override_path,
         )
-        if result.status == "success":
+        if result.status == "success" and not dry_run:
             self.state.update_project_version(
                 environment,
                 project_name,

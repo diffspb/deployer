@@ -678,6 +678,12 @@ def create_app(config: DeployerConfig | None = None) -> FastAPI:
             "runtime_status": _runtime_status_payload(runtime_status),
         }
 
+    @app.post("/api/environments/{environment}/projects/{project}/check-readiness", status_code=202)
+    def check_project_readiness(
+        environment: str, project: str, background_tasks: BackgroundTasks, context: ContextDep,
+    ) -> dict:
+        return _schedule_project_runtime_job(context, background_tasks, environment, project, "check-readiness", False)
+
     @app.get("/api/environments/{environment}/projects/{project}/logs")
     def logs_environment_project(
         environment: str,
@@ -1659,6 +1665,11 @@ def _run_runtime_job(config: DeployerConfig, job_id: int) -> None:
 
     context.state.start_job(job_id)
     try:
+        if job.action == "check-readiness":
+            ready, messages = context.engine.check_project(context.catalog.project_spec(job.environment, job.service))
+            log = "\n".join(messages)
+            context.state.finish_job(job_id, "success" if ready else "failed", log, error=None if ready else log)
+            return
         if context.state.get_project(job.environment, job.service) is not None:
             result = _run_project_runtime_action(context, job)
         elif job.action == "deploy":

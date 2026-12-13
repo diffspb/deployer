@@ -217,15 +217,46 @@ services:
     override = override_path.read_text()
     assert result.status == "success"
     assert result.override_path == override_path
+    assert catalog.get_project("dev", "tasktrack").last_deployment_id is None
+    assert state.history("tasktrack", environment="dev")[0].action == "preview"
     assert "-p dev-tasktrack" in result.log
     assert "deployer.yml" not in result.log
     assert "Host(`tasktrack.dev.busypage.ru`)" in override
     assert "sso-errors@file,sso-auth@file" in override
     assert f"env_file: {env_path}" in override
     assert "APP_ENV=dev\nDATABASE_URL=postgresql://example/tasktrack_dev\n" == env_path.read_text()
-    project = state.require_project("dev", "tasktrack")
-    assert project.current_ref == "dev"
-    assert project.last_deployment_id == result.deployment_id
+
+
+def test_project_readiness_failure_keeps_last_successful_deployment(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    state = StateStore(tmp_path / "state.db")
+    catalog = ServiceCatalog(state, runtime_dir=tmp_path / "runtime")
+    catalog.add_project_local("dev", "checkpoint", source)
+    for component in ("app", "probe"):
+        catalog.add_component("dev", "checkpoint", component, mode="image", image="example:test")
+        catalog.add_endpoint("dev", "checkpoint", component, component, 8000, subdomain=component, healthcheck_path="/health")
+
+    class Runner:
+        def run(self, args, cwd, env=None):
+            return CommandResult(tuple(args), 0, "compose applied")
+
+    def failed_check(targets):
+        assert [url for _, _, url in targets] == [
+            "https://app.dev.busypage.ru/health", "https://probe.dev.busypage.ru/health",
+        ]
+        return False, ["probe not ready"]
+
+    first = catalog.deploy_project(
+        "dev", "checkpoint", DeploymentEngine(state, runner=Runner(), project_health_checker=lambda _: (True, []))
+    )
+    second = catalog.deploy_project(
+        "dev", "checkpoint", DeploymentEngine(state, runner=Runner(), project_health_checker=failed_check)
+    )
+    assert first.status == "success"
+    assert second.status == "failed"
+    assert "probe not ready" in second.log
+    assert catalog.get_project("dev", "checkpoint").last_deployment_id == first.deployment_id
 
 
 def test_catalog_resource_binding_generates_env_and_volume_mount(tmp_path: Path):

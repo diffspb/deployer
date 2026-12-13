@@ -158,6 +158,12 @@ def main(argv: list[str] | None = None) -> int:
                 result = catalog.restart(args.target, engine, environment=args.environment, dry_run=args.dry_run)
             print(result.log)
             return 0 if result.status == "success" else 1
+        if args.command == "check-readiness":
+            state = StateStore(args.state_db)
+            catalog = ServiceCatalog(state, runtime_dir=args.runtime_dir)
+            ready, messages = DeploymentEngine(state).check_project(catalog.project_spec(args.environment, args.project))
+            print("\n".join(messages))
+            return 0 if ready else 1
         if args.command == "status":
             state = StateStore(args.state_db)
             engine = DeploymentEngine(state)
@@ -202,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
                 for record in state.history(args.project, environment=args.environment, limit=args.limit):
                     print(_format_history_record(record))
             return 0
-    except DeployerError as exc:
+    except (DeployerError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -685,6 +691,12 @@ def _parser() -> argparse.ArgumentParser:
     restart.add_argument("--manifest", type=Path)
     restart.add_argument("--environment", default="prod")
     restart.add_argument("--dry-run", action="store_true")
+
+    readiness = subparsers.add_parser("check-readiness")
+    readiness.add_argument("environment")
+    readiness.add_argument("project")
+    readiness.add_argument("--state-db", type=Path, default=config.state_db)
+    readiness.add_argument("--runtime-dir", type=Path, default=config.runtime_dir)
 
     status = subparsers.add_parser("status")
     status.add_argument("target")

@@ -158,6 +158,10 @@ updated by explicit status checks or successful runtime actions; the UI must not
 `GET /api/environments/{environment}/projects/{project}/status` executes `docker compose ps`, stores the parsed
 snapshot, and returns both the command result and the normalized `runtime_status`.
 
+`POST /api/environments/{environment}/projects/{project}/check-readiness`
+queues an HTTPS readiness job. Poll `GET /api/jobs/{job_id}` for per-endpoint
+results. The check does not recreate containers or change deployment history.
+
 Environment resources are reusable managed infrastructure objects owned by one environment. Project resource
 bindings connect a project, and optionally a component, to one resource. Bindings can produce runtime env vars and
 volume mounts. Legacy project `dependencies` are still supported for compatibility, but new resource work should use

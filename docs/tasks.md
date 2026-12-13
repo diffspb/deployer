@@ -358,6 +358,18 @@ Goal: remove old concepts after the environment-first UI covers the workflows.
 - [ ] Define a safe provisioning API for agents on an isolated dev runtime.
 - [ ] Support production release approval tied to an immutable commit.
 
+## Checkpoint Integration
+
+Source: [Checkpoint specification, revision 1](https://atlas.dev.busypage.ru/checkpoint/141/?revision=363e40aa-8db5-407c-a5b8-bf29d84e0132).
+
+- [x] DP-06 baseline: require HTTP 200 with TLS validation and no redirects for every configured health path.
+- [x] DP-07 baseline: record per-route results, preserve the last successful deployment ID, and recheck without recreation.
+- [ ] Complete DP-06/07: configurable deadline/status/body, explicit source/applied/verified revisions, and diagnostics with those revisions.
+- [ ] DP-01/04: add opt-in migration from legacy environment inheritance to explicit component inputs.
+- [ ] DP-02/03/05: validate merged Compose before applying, handle secret file references and redact values, reject duplicate route ownership.
+- [ ] Run AT-01 through AT-05 and AT-09 on a copy of Checkpoint dev. Preserve the existing registration and volumes.
+- [ ] DP-08 through DP-11: design and implement the existing-client OIDC binding, in-container metadata check, and explicit rotation/rollback.
+
 ## Architecture Review Checklist
 
 - [ ] UI does not duplicate deployment logic.
